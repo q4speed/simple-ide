@@ -1,15 +1,17 @@
 [Setup]
-AppName=Sample IDE
+AppName=Simple IDE
 AppVersion=@PROJECT_VERSION@
-AppId=org.sampleide.desktop
-DefaultDirName={localappdata}\Programs\Sample IDE
+AppId=org.simpleide.desktop
+DefaultDirName={localappdata}\Programs\Simple IDE
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=@CMAKE_SOURCE_DIR@/dist
-OutputBaseFilename=Sample-IDE-Windows-x64
+OutputBaseFilename=Simple-IDE-Windows-x64
 Compression=lzma2
+SetupIconFile=@CMAKE_SOURCE_DIR@/resources/icons/simple-ide.ico
+UninstallDisplayIcon={app}\Simple IDE.exe
 [Files]
 Source: "@CMAKE_SOURCE_DIR@/stage/*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs
 [Icons]
-Name: "{autoprograms}\Sample IDE"; Filename: "{app}\Sample IDE.exe"
+Name: "{autoprograms}\Simple IDE"; Filename: "{app}\Simple IDE.exe"

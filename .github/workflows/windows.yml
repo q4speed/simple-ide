@@ -22,7 +22,7 @@ jobs:
           cmake --build build
           ctest --test-dir build --output-on-failure
           mkdir -p stage
-          cp "build/Sample IDE.exe" LICENSE stage/
+          cp "build/Simple IDE.exe" LICENSE stage/
           cp -r examples stage/
           cp -r build/debug stage/
           mkdir -p stage/licenses
@@ -34,7 +34,7 @@ jobs:
               cp "$license" "stage/licenses/$package/"
             done
           done
-          windeployqt6 --release --no-translations "stage/Sample IDE.exe"
+          windeployqt6 --release --no-translations "stage/Simple IDE.exe"
           for target in stage/*.exe stage/platforms/*.dll stage/imageformats/*.dll; do
             test -f "$target" || continue
             ldd "$target" | awk '/=> \/ucrt64\/bin\// {print $3}' | while read -r dep; do cp -n "$dep" stage/; done
@@ -43,5 +43,5 @@ jobs:
         run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" build/installer.iss'
       - uses: actions/upload-artifact@v4
         with:
-          name: Sample-IDE-Windows-x64
+          name: Simple-IDE-Windows-x64
           path: dist/*.exe

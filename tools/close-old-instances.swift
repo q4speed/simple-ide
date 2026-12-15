@@ -3,7 +3,7 @@ import AppKit
 
 let keepNewest = CommandLine.arguments.contains("--keep-newest")
 let applications = NSWorkspace.shared.runningApplications
-    .filter { $0.bundleIdentifier == "org.sampleide.desktop" }
+    .filter { $0.bundleIdentifier == "org.simpleide.desktop" }
     .sorted { ($0.launchDate ?? .distantPast) > ($1.launchDate ?? .distantPast) }
 let closing = keepNewest ? Array(applications.dropFirst()) : applications
 for application in closing {

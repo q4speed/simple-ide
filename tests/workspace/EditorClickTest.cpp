@@ -9,7 +9,7 @@ int main(int argc, char **argv) {
     QTemporaryDir settings;
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settings.path());
-    QCoreApplication::setOrganizationName("SampleIDE.MarkdownTests");
+    QCoreApplication::setOrganizationName("SimpleIDE.MarkdownTests");
     Editor editor;
     editor.resize(600, 450);
     editor.show();

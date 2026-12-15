@@ -5,7 +5,7 @@
 int main(int argc,char**argv){
     QApplication app(argc,argv);
     QTemporaryDir dir,settings;
-    QCoreApplication::setOrganizationName("SampleIDE.Tests");
+    QCoreApplication::setOrganizationName("SimpleIDE.Tests");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settings.path());
     QDir(dir.path()).mkdir("sub");

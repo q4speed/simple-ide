@@ -1,6 +1,6 @@
 # Simple IDE 交付与构建
 
-当前开发版本：**0.1.70**。这是持续自用验证的桌面应用；实现边界见 [技术架构](ARCHITECTURE.md)，产品行为见 [概要设计](DESIGN.md)。最新版本号以 CMakeLists.txt 为准。
+当前开发版本：**0.1.74**。这是持续自用验证的桌面应用；实现边界见 [技术架构](ARCHITECTURE.md)，产品行为见 [概要设计](DESIGN.md)。最新版本号以 CMakeLists.txt 为准。
 
 ## 当前状态
 
@@ -28,7 +28,7 @@ brew install qtbase qscintilla2 cmake
 ./tools/open-latest.sh
 ```
 
-`bundle.sh` 配置 Release、构建并将 Qt、QScintilla、调试适配器及许可证放入应用包。当前产物文件名沿用 `dist/Sample IDE.app`；也可在 Finder 中双击。`open-latest.sh` 先请求旧实例正常退出，保留保存和停止确认，再打开该应用。脚本仅在应用包不存在时自动构建；更新代码后应先重新运行 `bundle.sh`。
+`bundle.sh` 配置 Release、构建并将 Qt、QScintilla、调试适配器及许可证放入应用包。当前产物文件名沿用 `dist/Simple IDE.app`；也可在 Finder 中双击。`open-latest.sh` 先请求旧实例正常退出，保留保存和停止确认，再打开该应用。脚本仅在应用包不存在时自动构建；更新代码后应先重新运行 `bundle.sh`。
 
 首次配置 CMake 会下载并校验固定版本的 js-debug 适配器，后续复用构建缓存；Node、包管理器及其他语言运行时沿用本机环境。离线准备方法见 [启动类型扩展](LAUNCH_PROVIDERS.md)。libvterm 随仓库提供，无需另行安装。
 
@@ -36,8 +36,8 @@ brew install qtbase qscintilla2 cmake
 
 ```sh
 hdiutil create -ov -format UDZO -volname 'Simple IDE' \
-  -srcfolder 'dist/Sample IDE.app' dist/Sample-IDE-macOS-arm64.dmg
-hdiutil verify dist/Sample-IDE-macOS-arm64.dmg
+  -srcfolder 'dist/Simple IDE.app' dist/Simple-IDE-macOS-arm64.dmg
+hdiutil verify dist/Simple-IDE-macOS-arm64.dmg
 ```
 
 本地打包采用 ad-hoc 签名并校验；尚未完成正式 Developer ID 签名与公证。
@@ -112,3 +112,11 @@ IDE_BENCHMARK=1 ./tools/check.sh
 0.1.69 Commit 对话框的 Changes 文件树在数据加载完成后全部展开，切换分类或提交来源时同样展开。
 
 0.1.70 修正转到类型定义与最大化编辑区的默认快捷键冲突，类型定义改为 Ctrl+Alt+F12（macOS 为 ⌥⌘F12），自动修复旧版遗留的重复默认绑定，保留其他自定义按键；回归检查实际窗口恢复默认后的全部命令冲突。
+
+0.1.71 Vue 文件统一使用绿色 V 形矢量图标，文件树、编辑器标签及 Git 文件列表复用同一图标。
+
+0.1.72 应用菜单、窗口标题及 macOS/Windows 安装产物统一命名为 Simple IDE；保留旧版设置命名空间和应用标识，延续快捷键、布局、历史及项目记录。
+
+0.1.73 内部命名同步统一为 SimpleIDE / simple_ide / org.simpleide.desktop，设置和缓存使用新标识，不迁移或读取旧版设置；移除旧产物名称兼容逻辑。
+
+0.1.74 接入已确认的应用图标，包含 16–1024 px PNG、macOS ICNS、Windows 多尺寸 ICO；应用窗口、Dock、EXE 与安装包共用设计，Linux 安装规则提供桌面入口和 hicolor 图标。图标生成工具仅开发时使用，不增加运行依赖。

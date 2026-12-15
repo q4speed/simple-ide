@@ -35,7 +35,7 @@ inline QIcon projectIcon(const QString &name, bool folder) {
         {"css", {"#", "#b4a3df"}},   {"sql", {"DB", "#90b9cc"}}};
     auto ext = name == "CMakeLists.txt" ? QString("cmake") : QFileInfo(name).suffix().toLower();
     auto glyph = styles.value(ext, {"≡", QColor("#a9b4c1")});
-    QString key = folder ? "folder" : glyph.label + glyph.color.name();
+    QString key = folder ? "folder" : ext == "vue" ? "vue" : glyph.label + glyph.color.name();
     static QHash<QString, QIcon> cache;
     if (cache.contains(key))
         return cache.value(key);
@@ -52,6 +52,14 @@ inline QIcon projectIcon(const QString &name, bool folder) {
         p.setBrush(QColor("#54575b"));
         p.setPen(QPen(QColor(255, 255, 255, 165), 1.0));
         p.drawPath(tab.united(body));
+    } else if (ext == "vue") {
+        // Vector V mark stays crisp at tree and tab icon sizes; no badge background.
+        p.setBrush(QColor("#41b883"));
+        p.drawPolygon(QPolygonF{QPointF(1, 3), QPointF(6, 3), QPointF(12, 13),
+                                QPointF(18, 3), QPointF(23, 3), QPointF(12, 22)});
+        p.setBrush(QColor("#35495e"));
+        p.drawPolygon(QPolygonF{QPointF(6, 3), QPointF(9, 3), QPointF(12, 8),
+                                QPointF(15, 3), QPointF(18, 3), QPointF(12, 13)});
     } else {
         auto bg = glyph.color;
         bg.setAlpha(42);

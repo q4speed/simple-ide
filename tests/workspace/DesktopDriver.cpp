@@ -1,8 +1,8 @@
 #include "projectwindow_p.h"
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
-    QCoreApplication::setOrganizationName("SampleIDE");
-    QCoreApplication::setApplicationName("Sample IDE");
+    QCoreApplication::setOrganizationName("SimpleIDE");
+    QCoreApplication::setApplicationName("Simple IDE");
     std::unique_ptr<QTemporaryDir> guardSettings;
     if(argc>4&&QString::fromLocal8Bit(argv[2])=="--smoke-test"&&QStringList{"projectguard","projecttabs"}.contains(QString::fromLocal8Bit(argv[4]))){
         guardSettings=std::make_unique<QTemporaryDir>();QCoreApplication::setOrganizationName("SimpleIDE.ProjectGuard");QStandardPaths::setTestModeEnabled(true);QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,guardSettings->path());

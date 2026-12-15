@@ -3,9 +3,14 @@
 #include "layoutstate.h"
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
-    QCoreApplication::setOrganizationName("SampleIDE");
-    QCoreApplication::setApplicationName("Sample IDE");
+    QCoreApplication::setOrganizationName("SimpleIDE");
+    QCoreApplication::setApplicationName("Simple IDE");
+    QGuiApplication::setApplicationDisplayName("Simple IDE");
     QCoreApplication::setApplicationVersion(IDE_VERSION);
+    QApplication::setWindowIcon(QIcon(":/app/icons/simple-ide.png"));
+#ifdef Q_OS_LINUX
+    QGuiApplication::setDesktopFileName("org.simpleide.desktop");
+#endif
     gitui::applyStyle(app);
     appearance::applyUiFont();
     QString root = ProjectHost::startupProject(argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString{});

@@ -22,7 +22,7 @@ void git(QString root, QStringList args) {
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     QStandardPaths::setTestModeEnabled(true);
-    QCoreApplication::setApplicationName("SampleIDE.WorkspaceTest");
+    QCoreApplication::setApplicationName("SimpleIDE.WorkspaceTest");
     QTemporaryDir dir;
     check(dir.isValid(), "temporary workspace");
     QTemporaryDir plain,plainStorage;

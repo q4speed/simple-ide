@@ -24,7 +24,7 @@ int main(int argc, char **argv) {
     QTemporaryDir config;
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
-    QCoreApplication::setOrganizationName("SampleIDE.Tests");
+    QCoreApplication::setOrganizationName("SimpleIDE.Tests");
     QWidget owner;
     auto find = new QAction("查找", &owner);
     find->setShortcut(QKeySequence::Find);

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Simple IDE
+Comment=Lightweight code editor and review workspace
+Exec="Simple IDE" %F
+Icon=org.simpleide.desktop
+Terminal=false
+Categories=Development;IDE;

@@ -13,7 +13,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     if (parent)
         menuBar()->setNativeMenuBar(false);
     resize(1190, 790);
-    setWindowTitle("Sample IDE");
+    setWindowTitle("Simple IDE");
     setAcceptDrops(false);
     auto bar = new QToolBar("活动栏", this);
     addToolBar(Qt::LeftToolBarArea, bar);

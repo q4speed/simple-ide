@@ -170,7 +170,7 @@ void ProjectWindow::openRoot(const QString &requested) {
     codeNavigation->setProject(root);
     QSettings().setValue("workspace", ws->root);
     recentprojects::remember(ws->root);
-    setWindowTitle(QFileInfo(root).fileName() + " — Sample IDE");
+    setWindowTitle(QFileInfo(root).fileName() + " — Simple IDE");
     updateMode();
     scan();
 }
