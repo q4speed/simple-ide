@@ -45,6 +45,8 @@ int main(int argc, char **argv) {
             check(f.open(QIODevice::WriteOnly), "fixture");
             f.write("content\n");
         }
+        QSettings().setValue("shortcuts/navigation.typeDefinition", QStringList{"Ctrl+Shift+F12"});
+        QSettings().setValue("shortcuts/maximizeEditor", QStringList{"Ctrl+Shift+F12"});
         ProjectWindow w(root.path());
         w.resize(1200, 900);
         w.show();
@@ -59,6 +61,21 @@ int main(int argc, char **argv) {
             if (a->property("commandId") == "toggleFiles")
                 files = a;
         }
+        QAction* typeDefinition = nullptr;
+        for (auto command : shortcuts::commands(&w))
+            if (command->property("commandId") == "navigation.typeDefinition") typeDefinition = command;
+        check(typeDefinition && typeDefinition->shortcut() == QKeySequence("Ctrl+Alt+F12"),
+              "legacy conflicting default must migrate automatically");
+        check(action->shortcut() == QKeySequence("Ctrl+Shift+F12"), "maximize keeps original shortcut");
+        shortcuts::SettingsEditor settingsEditor(&w);
+        for (auto button : settingsEditor.findChildren<QPushButton*>())
+            if (button->text() == "恢复默认") button->click();
+        check(settingsEditor.validationError().isEmpty(),
+              qPrintable("restored defaults must be conflict-free: " + settingsEditor.validationError()));
+        check(settingsEditor.save(), "restored defaults must save");
+        typeDefinition->setShortcut(QKeySequence("Ctrl+Alt+F11"));
+        shortcuts::migrateConflictingDefault(&w, typeDefinition, {QKeySequence("Ctrl+Shift+F12")});
+        check(typeDefinition->shortcut() == QKeySequence("Ctrl+Alt+F11"), "custom shortcut preserved");
         check(area && action && action->isEnabled(), "maximize command registered and enabled");
         check(!action->property("defaultShortcuts").toStringList().isEmpty(), "shortcut exposed in settings");
         for (auto widget : w.findChildren<QWidget *>())

@@ -37,6 +37,30 @@ inline QList<QAction*> commands(QWidget* window) {
     return result;
 }
 
+// Repair a shipped default only when that exact old binding is still present and
+// conflicts with another command. Preserve custom bindings and occupied replacements.
+inline void migrateConflictingDefault(QWidget* window, QAction* action,
+                                      const QList<QKeySequence>& previous) {
+    if (action->shortcuts() != previous) return;
+    auto conflicts = [](const QKeySequence& a, const QKeySequence& b) {
+        return !a.isEmpty() && !b.isEmpty() &&
+               (a.matches(b) != QKeySequence::NoMatch || b.matches(a) != QKeySequence::NoMatch);
+    };
+    const auto replacement = parse(action->property("defaultShortcuts"));
+    bool oldConflict = false;
+    for (auto other : window->findChildren<QAction*>()) {
+        if (other == action) continue;
+        for (const auto& key : other->shortcuts()) {
+            for (const auto& candidate : replacement)
+                if (conflicts(key, candidate)) return;
+            for (const auto& old : previous) oldConflict |= conflicts(key, old);
+        }
+    }
+    if (!oldConflict) return;
+    action->setShortcuts(replacement);
+    QSettings().setValue("shortcuts/" + action->property("commandId").toString(), serialize(replacement));
+}
+
 class SettingsEditor final : public QWidget {
     struct Row {QPointer<QAction> action;QKeySequenceEdit* edit;QKeySequenceEdit* alternate;QTreeWidgetItem* item;};
     QList<Row> rows;

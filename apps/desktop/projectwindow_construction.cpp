@@ -28,7 +28,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     auto viewMenu = menuBar()->addMenu("视图");
     auto navigationMenu = menuBar()->addMenu("导航");
     auto definition = navigationMenu->addAction("转到定义", QKeySequence(Qt::Key_F12), this, [this] { codeNavigation->go(active()); });
-    auto typeDefinition = navigationMenu->addAction("转到类型定义", QKeySequence("Ctrl+Shift+F12"), this, [this] { codeNavigation->go(active(),true); });
+    auto typeDefinition = navigationMenu->addAction("转到类型定义", QKeySequence("Ctrl+Alt+F12"), this, [this] { codeNavigation->go(active(),true); });
     navigationMenu->addSeparator();
     auto back = navigationMenu->addAction("返回上一位置", QKeySequence(QKeySequence::Back), this, [this] { codeNavigation->back(active()); });
     auto forward = navigationMenu->addAction("前进到下一位置", QKeySequence(QKeySequence::Forward), this, [this] { codeNavigation->forward(active()); });
@@ -661,6 +661,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     shortcuts::bind(breakpoint, "breakpoint", "运行");
     editMenu->addSeparator();
     editorcommands::registerActions(this, editMenu, [this] { return active() ? active()->code : nullptr; });
+    shortcuts::migrateConflictingDefault(this, typeDefinition, {QKeySequence("Ctrl+Shift+F12")});
     auto changedOnDisk = [this](const QString &) {
         if (!wake.isActive())
             wake.start();
