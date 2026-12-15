@@ -132,7 +132,7 @@ bool gitui::deleteBranch(QWidget *parent, const QString &root, const Branch &bra
         QMessageBox::Yes | QMessageBox::Cancel, parent);
     confirm.setObjectName("gitDeleteBranch");
     confirm.setTextFormat(Qt::PlainText);
-    confirm.button(QMessageBox::Yes)->setText("branch -d");
+    confirm.button(QMessageBox::Yes)->setText("确认");
     confirm.button(QMessageBox::Cancel)->setText("取消");
     confirm.setDefaultButton(QMessageBox::Cancel);
     confirm.setEscapeButton(QMessageBox::Cancel);
