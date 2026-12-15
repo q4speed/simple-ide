@@ -12,6 +12,7 @@ struct File {
 struct State {
     QList<File> files;
     QString head, branch, author, lastAuthor, lastMessage, operation, error;
+    QString repositoryRoot;
 };
 State readState(const QString &root);
 struct Plan {

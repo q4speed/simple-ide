@@ -122,3 +122,13 @@ Vue 使用随 `ide_languages` 静态资源打包的描述式语言包；`embedde
 `ide_navigation` 只依赖进程监管、语言注册与 Qt Core，负责受限 LSP 消息、文档版本同步、取消、URI/位置解析和轻量本地链接。`apps/desktop/codenavigation.*` 提供修饰键点击、可见提示、目标选择、项目导航历史及服务设置；ProjectWindow 负责页面装配与外部依赖只读打开。服务策略、当前语言范围和后续分期见 [代码导航](NAVIGATION.md)。
 
 Web 导航适配集中在 src/navigation/webservice.*（SDK/插件与共享服务配置）和 webaliases.*（有界、只读的 Vite 静态别名解析）。JS/TS/Vue 复用 Client 与界面，Vue 源码位置由官方 TypeScript 插件提供；启动设置屏障和配置变更重启由 Server 值描述，不向 Editor 增加逐语言分支。
+
+Changelist 元数据由 src/changelists（ide_changelists，仅 Qt Core）管理，用规范 worktree 路径的哈希隔离本机 QSettings 记录。记录带版本、上限和输入验证，损坏记录阻止 Commit 自动勾选，不静默回退为全选。GUI 线程按 worktree 共享 Store；分类变更只持久化元数据，不调用 Git。
+
+LocalChangesPanel 与 CommitDialog 复用同一 Store。前者后台读取状态，复用 ChangedFilesView / filehierarchy 的可选平面分组模式；后者在既有快照准备和版本核对之前按分类过滤候选文件，沿用 commitmodel 的临时 index 与部分暂存保护。readState 返回规范 repositoryRoot，避免打开仓库子目录时产生不同分类记录；Git 对未跟踪嵌套仓库的尾部斜杠规范化为路径节点。未变化的成员集合不重写设置，隐藏的 Local Changes 不做额外 Git 查询，切回时刷新。
+
+Git 工具标签的装配、固定关闭策略和项目级标签偏好集中在 apps/desktop/console_git.cpp。Console 只在 Git 视图首次打开时创建两个固定页面，用稳定 gitPage ID 保存选择；页面创建阶段禁止覆盖已存偏好，非 Git 页面切换不改写 Git 偏好。固定页面的关闭按钮移除，关闭请求也检查页面角色，其他会话复用原有清理流程。
+
+ChangedFilesView 的分类拖放通过显式 GroupMove 回调启用，其他 Git 文件列表保持只读。模型使用私有 MIME 和当前实例 token，只携带受限的真实相对路径，不提供文件 URL；只允许 Move 到分类节点，过滤无效、过期与同类无变化的拖放。界面调用既有 Store::move 后，在后台树重建完成时恢复多选并展开目标，不调用文件系统移动或 Git add。
+
+分类拖放在 ChangedFilesView 适配层将鼠标所在分类区段归一为分类节点，模型仍只接受分类 ID 的元数据移动。悬停与放下共享持久索引目标，标题高亮由共享主题 token 绘制，不依赖 Qt 默认“仅落在标题行”的命中规则；模型刷新、离开和结束拖放都会清理目标。

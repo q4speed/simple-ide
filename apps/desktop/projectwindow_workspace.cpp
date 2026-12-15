@@ -200,13 +200,16 @@ void ProjectWindow::scan(bool urgent) {
             rescanRequested = false;
             QTimer::singleShot(0, this, [this] { scan(); });
         }
+        bool localGitChanged=snapshot.head!=next.head || snapshot.changes!=next.changes || snapshot.staged!=next.staged || snapshot.untracked!=next.untracked || snapshot.gitAdded!=next.gitAdded;
         auto oldHead = snapshot.head;
         auto oldGitHead = snapshot.gitHead;
         auto previousRevisions = std::move(snapshot.revisions);
         snapshot = std::move(next);
         codeNavigation->filesChanged(previousRevisions,snapshot.revisions);
-        if (oldGitHead != snapshot.gitHead && console->isVisible())
-            console->refreshGitLog();
+        if (console->isVisible()) {
+            if(oldGitHead!=snapshot.gitHead)console->refreshGitLog();
+            else if(localGitChanged)console->refreshLocalChanges();
+        }
         auto branch = snapshot.branch;
         if (!branch.isEmpty() && snapshot.gitHead.isEmpty())
             branch += "（尚无提交）";

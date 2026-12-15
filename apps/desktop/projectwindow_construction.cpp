@@ -96,6 +96,11 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
         gitui::commit(this, ws->root);
         scan(true);
     });
+    auto gitView = gitMenu->addAction("Git view", this, [this]{
+        if(console->isVisible() && console->gitViewActive())console->hide();
+        else console->showGit(ws->root);
+    });
+    auto localChanges = gitMenu->addAction("Local Changes…", this, [this]{console->showLocalChanges(ws->root);});
     auto pushBranch = gitMenu->addAction("push…", this, [this] {
         if (gitui::push(this, ws->root))
             scan(true);
@@ -145,7 +150,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
         editor->code->setFocus();
         updateMode();
     });
-    repoActions = {pullBranch, commitChanges, pushBranch, fetchRemote, branches,
+    repoActions = {gitView, localChanges, pullBranch, commitChanges, pushBranch, fetchRemote, branches,
                    newBranch,  stage,         unstage,    gitHistory,  gitDiff};
     auto projectBar = new QToolBar("项目", this);
     projectBar->setObjectName("projectHeader");
@@ -341,7 +346,9 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     bar->addAction(recent);
     gitHistory->setIcon(activityIcon(Activity::Branch));
     gitHistory->setToolTip("Git log");
-    bar->addAction(gitHistory);
+    gitView->setIcon(activityIcon(Activity::Branch));
+    gitView->setToolTip("Git · Local Changes / Log");
+    bar->addAction(gitView);
     openTerminal->setIcon(activityIcon(Activity::Terminal));
     openTerminal->setToolTip("Terminal · 打开本地终端");
     bar->addAction(openTerminal);
@@ -443,6 +450,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     m->addWidget(tabs);
     v->addWidget(pane);
     console = new Console;
+    console->commitRequested = [commitChanges]{commitChanges->trigger();};
     stop->setEnabled(false);
     auto syncStop = new QTimer(this);
     syncStop->setInterval(300);
@@ -640,6 +648,8 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     shortcuts::bind(stage, "stage", "Git");
     shortcuts::bind(unstage, "unstage", "Git");
     shortcuts::bind(gitHistory, "gitHistory", "Git");
+    shortcuts::bind(localChanges, "localChanges", "Git");
+    shortcuts::bind(gitView, "gitView", "Git");
     shortcuts::bind(gitDiff, "gitDiff", "Git");
     shortcuts::bind(copyRelative, "copyRelativePath", "文件");
     shortcuts::bind(copyAbsolute, "copyAbsolutePath", "文件");

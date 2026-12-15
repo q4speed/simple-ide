@@ -17,6 +17,11 @@ class Console : public QWidget {
     void stopConfiguration(const QString &);
     void restartConfiguration(const QString &);
     void refreshGitLog();
+    void refreshLocalChanges();
+    void showGit(const QString &root);
+    bool gitViewActive() const;
+    void showLocalChanges(const QString &root);
+    std::function<void()> commitRequested;
     void showGitLog(const QString &root, const QString &path = {});
     void terminal(const QString &root);
     bool canStop() const;
@@ -30,6 +35,10 @@ class Console : public QWidget {
   private:
     QTabWidget *tabs;
     QWidget *terminalTools;
+    QWidget *gitTitle;
+    QString gitRoot, gitSelectionKey;
+    bool restoringGit = false;
+    void ensureGit(const QString &root);
     void installTerminalTools();
     void updateTerminalTools();
     void newTerminal(const QString &root, const QString &program = {});

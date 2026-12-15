@@ -82,6 +82,9 @@ Blob readBlob(const QString &root, const QString &tree, const QString &path) {
 namespace commitmodel {
 State readState(const QString &root) {
     State state;
+    auto repository = execute(root, {"rev-parse", "--show-toplevel"});
+    if(repository.code){state.error=QString::fromUtf8(repository.err);return state;}
+    state.repositoryRoot=repository.text();
     state.head = ::head(root);
     state.branch = execute(root, {"symbolic-ref", "--quiet", "--short", "HEAD"}).text();
     auto status = execute(root, {"status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"});
@@ -92,7 +95,7 @@ State readState(const QString &root) {
     QHash<QString, File> files;
     for (const auto &entry : status.out.split('\0'))
         if (entry.size() > 3) {
-            auto path = QString::fromUtf8(entry.mid(3));
+            auto path = QDir::cleanPath(QString::fromUtf8(entry.mid(3)));
             auto &file = files[path];
             file.path = path;
             if (entry.startsWith("??")) {

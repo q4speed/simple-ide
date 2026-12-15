@@ -2,6 +2,7 @@
 #include "activityicons.h"
 #include "appearance.h"
 #include "gitlogpanel.h"
+#include "localchangespanel.h"
 #include "logview.h"
 #include "processsupervisor.h"
 #include "systemmessages.h"
@@ -17,14 +18,35 @@ Console::Console(QWidget *parent) : QWidget(parent) {
     layout->setContentsMargins(7, 5, 7, 7);
     layout->setSpacing(0);
     tabs = new QTabWidget;
+    tabs->setObjectName("consoleTabs");
     tabs->setProperty("role", "toolPanelTabs");
     tabs->tabBar()->setProperty("role", "toolPanelTabs");
     tabs->tabBar()->setDrawBase(false);
     tabs->setTabsClosable(true);
     layout->addWidget(tabs);
     installTerminalTools();
+    gitTitle = new QLabel("Git");
+    gitTitle->setObjectName("gitViewTitle");
+    gitTitle->setProperty("role", "heading");
+    gitTitle->setContentsMargins(10, 0, 12, 0);
+    tabs->setCornerWidget(gitTitle, Qt::TopLeftCorner);
+    gitTitle->hide();
+    connect(tabs, &QTabWidget::currentChanged, this, [this] {
+        auto page = tabs->currentWidget();
+        auto kind = page ? page->property("gitPage").toString() : QString{};
+        gitTitle->setVisible(!kind.isEmpty());
+        if (restoringGit || kind.isEmpty())
+            return;
+        QSettings().setValue(gitSelectionKey, kind);
+        if (auto panel = dynamic_cast<LocalChangesPanel *>(page))
+            panel->refresh();
+        if (auto panel = dynamic_cast<GitLogPanel *>(page))
+            panel->refresh();
+    });
     connect(tabs, &QTabWidget::tabCloseRequested, this, [this](int n) {
         auto page = tabs->widget(n);
+        if (!page || !page->property("gitPage").toString().isEmpty())
+            return;
         cancelRestart(page);
         if (auto d = debuggers.take(page)) {
             d->processHandle()->setProperty("userStopped", true);
@@ -33,7 +55,8 @@ Console::Console(QWidget *parent) : QWidget(parent) {
         auto p = sessions.value(page);
         if (p && processes::active(p)) {
             stopProcess(p);
-            if(page->property("terminalRoot").toString().isEmpty())return;
+            if (page->property("terminalRoot").toString().isEmpty())
+                return;
         }
         plans.remove(page);
         sessions.remove(page);
@@ -90,22 +113,25 @@ QProcess *Console::launchOnPage(const QString &root, const QString &title, const
         buffer->append(p->readAll());
         if (buffer->size() > 512 * 1024)
             *buffer = "[输出过快，已截断]\n" + buffer->right(256 * 1024);
-        if(!timer->isActive())timer->start();
+        if (!timer->isActive())
+            timer->start();
     });
     connect(p, &QProcess::finished, page, [=](int code, QProcess::ExitStatus) {
         flush();
         timer->stop();
         log->appendOutput(p->property("userStopped").toBool() ? "\n[已停止]"
-                                                                 : QString("\n[进程结束 · %1]\n").arg(code));
+                                                              : QString("\n[进程结束 · %1]\n").arg(code));
         log->finishInput();
     });
     connect(p, &QProcess::errorOccurred, page, [=](QProcess::ProcessError error) {
         if (error != QProcess::Crashed || !p->property("userStopped").toBool())
             log->appendOutput(p->errorString() + "\n");
-        if (error == QProcess::FailedToStart) log->finishInput();
+        if (error == QProcess::FailedToStart)
+            log->finishInput();
     });
     log->inputSubmitted = [p](QString input) {
-        if (p->state() == QProcess::Running) p->write(input.toUtf8() + "\n");
+        if (p->state() == QProcess::Running)
+            p->write(input.toUtf8() + "\n");
     };
     if (tabs->indexOf(page) < 0)
         tabs->addTab(page, title);
@@ -220,31 +246,6 @@ void Console::stopAll() {
         stopProcess(p);
 }
 
-void Console::showGitLog(const QString &root, const QString &path) {
-    GitLogPanel *panel = nullptr;
-    for (int i = 0; i < tabs->count(); ++i)
-        if ((panel = dynamic_cast<GitLogPanel *>(tabs->widget(i))))
-            break;
-    if (!panel) {
-        panel = new GitLogPanel(root, path, tabs);
-        panel->openFile = [this](QString path) {
-            if (openLocation)
-                openLocation(path, 0);
-        };
-        tabs->addTab(panel, "Git · Log");
-    } else
-        panel->setPath(path);
-    tabs->setCurrentWidget(panel);
-    show();
-
-}
-
-void Console::refreshGitLog() {
-    for (int i = 0; i < tabs->count(); ++i)
-        if (auto panel = dynamic_cast<GitLogPanel *>(tabs->widget(i)))
-            panel->refresh();
-}
-
 void Console::start(const launches::Config &config, const launches::Plan &plan) {
     startSession(config, plan);
 }
@@ -293,10 +294,14 @@ void Console::startSession(const launches::Config &config, const launches::Plan 
                     {}, plan.cwd);
             });
 }
-bool Console::canRestart() const { auto page=tabs->currentWidget();return page&&page->property("terminalRoot").toString().isEmpty()&&plans.contains(page); }
+bool Console::canRestart() const {
+    auto page = tabs->currentWidget();
+    return page && page->property("terminalRoot").toString().isEmpty() && plans.contains(page);
+}
 void Console::restartCurrent() {
     auto page = tabs->currentWidget();
-    if (!page || !page->property("terminalRoot").toString().isEmpty() || !plans.contains(page) || page->property("restartPending").toBool())
+    if (!page || !page->property("terminalRoot").toString().isEmpty() || !plans.contains(page) ||
+        page->property("restartPending").toBool())
         return;
     auto pair = plans.value(page);
     auto old = debuggers.contains(page) ? debuggers.value(page)->processHandle() : sessions.value(page);
@@ -482,8 +487,10 @@ void Console::addSessionControls(QWidget *page, QVBoxLayout *layout, QPlainTextE
         debug->stateChanged = [this, page] { refreshSessionControls(page); };
     }
     button("sessionClear", "Clear · 清空此会话日志", Activity::Clear, [log] {
-        if (auto processLog = dynamic_cast<ProcessLogView *>(log)) processLog->clearOutput();
-        else log->clear();
+        if (auto processLog = dynamic_cast<ProcessLogView *>(log))
+            processLog->clearOutput();
+        else
+            log->clear();
     });
     row->addStretch();
     auto search = new QLineEdit(bar);
@@ -495,7 +502,8 @@ void Console::addSessionControls(QWidget *page, QVBoxLayout *layout, QPlainTextE
     search->setMinimumWidth(140);
     row->addWidget(search);
     connect(search, &QLineEdit::returnPressed, log, [log, search] {
-        if (search->text().isEmpty()) return;
+        if (search->text().isEmpty())
+            return;
         const bool previous = QApplication::keyboardModifiers() & Qt::ShiftModifier;
         auto flags = previous ? QTextDocument::FindBackward : QTextDocument::FindFlags{};
         if (!log->find(search->text(), flags)) {
@@ -540,5 +548,4 @@ void Console::refreshSessionControls(QWidget *page) {
     enable("sessionStepOver", paused);
     if (auto input = page->findChild<QLineEdit *>("debugExpression"))
         input->setEnabled(paused);
-
 }
