@@ -149,9 +149,7 @@ class CommitDialog final : public QDialog {
             ++counts[lists->owner(file.path)];
         for (const auto &list : lists->lists()) {
             int count = counts.value(list.id);
-            changelist->addItem(list.name + (list.id == lists->defaultId() ? " · default" : "") +
-                                    QString(" (%1)").arg(count),
-                                list.id);
+            changelist->addItem(list.name + QString(" (%1)").arg(count), list.id);
         }
         changelist->setCurrentIndex(changelist->findData(current));
     }
@@ -513,6 +511,7 @@ class CommitDialog final : public QDialog {
         files = new ChangedFilesView(2);
         files->setObjectName("commitFiles");
         files->setHeaderLabel("Changes");
+        connect(files, &ChangedFilesView::ready, files, &QTreeView::expandAll);
         left->addWidget(files, 2);
         auto title = new QHBoxLayout;
         title->addWidget(new QLabel("Commit Message"));
