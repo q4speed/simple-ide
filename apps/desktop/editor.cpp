@@ -1,3 +1,4 @@
+#include "changeoverview.h"
 #include "layoutstate.h"
 #include "editor.h"
 #include "editorpresentation.h"
@@ -103,7 +104,24 @@ Editor::Editor() {
     auto view = new QsciScintilla;
     code = view;
     code->setFrameShape(QFrame::NoFrame);
-    split->addWidget(code);
+    auto currentPane = new QWidget;
+    auto currentLayout = new QHBoxLayout(currentPane);
+    currentLayout->setContentsMargins(0, 0, 0, 0);
+    currentLayout->setSpacing(0);
+    currentLayout->addWidget(code, 1);
+    changeOverview = new ChangeOverview;
+    currentLayout->addWidget(changeOverview);
+    split->addWidget(currentPane);
+    changeOverview->activated = [this](int index) {
+        if (diffRevision != revision || index < 0 || index >= hunks.size()) return;
+        selected = index;
+        const int line = qBound(0, hunks[index].line, code->lines() - 1);
+        code->ensureLineVisible(line);
+        code->setCursorPosition(line, 0);
+        code->SendScintilla(QsciScintilla::SCI_VERTICALCENTRECARET);
+        code->setFocus();
+        requestScrollSync(ScrollSource::Current);
+    };
     layoutstate::splitter(markdownSplit,"editor.markdown",[](const QSplitter &){return QList<int>{1,1};});
     layoutstate::splitter(split,"editor.diff",[](const QSplitter &){return QList<int>{1,1};});
     static QThreadPool comparisonPool;static bool poolReady=false;if(!poolReady){poolReady=true;comparisonPool.setMaxThreadCount(2);}
@@ -151,6 +169,7 @@ Editor::Editor() {
             [this]{requestScrollSync(ScrollSource::Current);});
     connect(leftCode->verticalScrollBar(), &QScrollBar::valueChanged, this,
             [this]{requestScrollSync(ScrollSource::Original);});
+    code->viewport()->setMouseTracking(true);
     code->viewport()->installEventFilter(this);
     leftCode->viewport()->installEventFilter(this);
     connect(markdownPreview->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { requestScrollSync(ScrollSource::Preview); });
@@ -205,6 +224,7 @@ Editor::Editor() {
     debounce.setInterval(250);
     connect(code, &QsciScintilla::textChanged, this, [this] {
         reviewPopup->hide();++revision;++contentRevision;
+        changeOverview->setChanges({}, code->lines());
         debounce.start();
     });
     connect(&debounce, &QTimer::timeout, this, [this] { schedule(); });
@@ -348,6 +368,7 @@ void Editor::clearBaseline() {
     if(viewChanged)viewChanged();
 }
 void Editor::setBaseline(QString text) {
+    changeOverview->setChanges({}, code->lines());
     baseline = std::move(text);
     leftCode->setText(*baseline);
     leftCode->SendScintilla(QsciScintilla::SCI_COLOURISE,0,-1);
@@ -357,6 +378,35 @@ void Editor::setBaseline(QString text) {
 void Editor::schedule(){if(baseline)diffTask->submit({*baseline,code->text(),revision});}
 Editor::~Editor(){reviewPopup->removeEventFilter(this);}
 bool Editor::eventFilter(QObject* watched,QEvent* event){
+    if (code && watched == code->viewport()) {
+        if (event->type() == QEvent::MouseMove) {
+            auto mouse = static_cast<QMouseEvent*>(event);
+            const auto point = mouse->position().toPoint();
+            const int start = code->marginWidth(0);
+            const bool inGutter = point.x() >= start && point.x() < start + code->marginWidth(1);
+            if (inGutter && mouse->buttons() == Qt::NoButton) {
+                int textX = 2;
+                for (int margin = 0; margin < 5; ++margin) textX += code->marginWidth(margin);
+                const int position = code->SendScintilla(QsciScintilla::SCI_POSITIONFROMPOINTCLOSE,
+                                                        textX, point.y());
+                const int line = position < 0 ? -1 : code->SendScintilla(QsciScintilla::SCI_LINEFROMPOSITION, position);
+                const bool clickable = diffRevision == revision && line >= 0 &&
+                                       (code->markersAtLine(line) & ((1 << 1) | (1 << 5)));
+                code->viewport()->setCursor(clickable ? Qt::PointingHandCursor : Qt::ArrowCursor);
+                changeGutterHovered = true;
+                // Scintilla would replace this with its default margin arrow.
+                return true;
+            }
+            if (changeGutterHovered) {
+                changeGutterHovered = false;
+                code->viewport()->unsetCursor();
+            }
+        } else if (event->type() == QEvent::Leave && changeGutterHovered) {
+            changeGutterHovered = false;
+            code->viewport()->unsetCursor();
+        }
+    }
+
     // Observe before delivery, but read the resulting position on the queued
     // turn, after Scintilla has processed the wheel. Never scroll during paint.
     if(event->type()==QEvent::Wheel){
@@ -388,6 +438,7 @@ QByteArray Editor::originalStyles(const Hunk& h)const{
     return styles;
 }
 void Editor::paintHunks(){
+    changeOverview->setChanges(diffRevision == revision ? hunks : QList<Hunk>{}, code->lines());
     for(int id:{1,3,4,5,6})code->markerDeleteAll(id);
     for(int i=0;i<hunks.size();++i){
         const auto& h=hunks[i];

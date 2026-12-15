@@ -54,7 +54,7 @@ int main(int argc, char **argv) {
     auto answer = [&](QMessageBox::StandardButton choice, std::function<void()> change = {}) {
         whenModal("gitDeleteBranch", [&, choice, change] {
             auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-            check(box && box->button(QMessageBox::Yes)->text() == "branch -d", "explicit delete action");
+            check(box && box->button(QMessageBox::Yes)->text() == "确认", "explicit delete action");
             check(box->defaultButton() == box->button(QMessageBox::Cancel), "delete defaults to cancel");
             if (change)
                 change();

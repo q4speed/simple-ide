@@ -8,6 +8,7 @@
 #include <optional>
 
 class MarkdownPreview;
+class ChangeOverview;
 class Editor : public QWidget {
   public:
     Editor();
@@ -15,7 +16,7 @@ class Editor : public QWidget {
 protected:
     bool eventFilter(QObject* watched,QEvent* event)override;
 public:
-    QsciScintilla *code;
+    QsciScintilla *code = nullptr;
     std::function<void(QString)> openLocal;
     std::function<void(launches::Entry,launches::EntryAction)> runEntry;
     std::function<void()> viewChanged;
@@ -37,6 +38,8 @@ public:
     void toggleSideBySide();
 
   private:
+    bool changeGutterHovered = false;
+    ChangeOverview* changeOverview;
     RunGutter* runGutter;
     QWidget* sourcePane;
     QSplitter* markdownSplit;
