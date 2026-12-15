@@ -21,6 +21,7 @@
 | `src/extensions` / `ide_extensions` | 插件清单事务加载、稳定命令 ID、受限请求/响应。依赖 execution。 |
 | `src/application` / `ide_tasks` | 单执行任务与替换待办、受限扩展任务、取消域。依赖 Qt Concurrent 和 execution。 |
 | `apps/desktop/layoutstate.*`, `editorareafocus.*` / `ide_layout` | 可复用分隔条、列宽、Dock 尺寸及按项目目录树展开状态的保存恢复，含默认布局、可见性保护和编辑区临时最大化；只依赖 Qt Widgets。 |
+| `apps/desktop/imagepreview.*` / `ide_image_preview` | 独立图片窗口、缩放和画布拖动；复用 ide_layout 的窗口状态，只依赖 Qt Widgets，不修改源文件。 |
 | `apps/desktop` / `ide_editor` | Scintilla 适配、差异标记/旧文、Markdown 预览、内容滚动映射。依赖 comparison、languages、tasks，不依赖 SQLite。 |
 | `ide_file_tree_ui` | ChangedFilesView 按需生成 QModelIndex，Git Log、Push、Commit 共用；后台构建，保留路径选择与展开状态。 |
 | `ide_terminal_ui` | 原生网格绘制、键盘/IME、滚动历史与链接；通过 MIT 许可的 libvterm 维护 VT 状态，依赖 ide_terminal。 |

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "projectwindow_p.h"
 #include "terminalview.h"
+#include "imagepreview.h"
 bool ProjectWindow::confirmProjectClose() {
     if (!canClose())
         return false;
@@ -105,14 +106,13 @@ void ProjectWindow::open(const QString &path) {
         QImageReader reader(abs);
         auto size = reader.size();
         if (reader.canRead() && size.isValid() && qint64(size.width()) * size.height() < 40000000) {
-            QDialog dlg(this);
-            dlg.setWindowTitle(path);
-            auto l = new QVBoxLayout(&dlg);
-            auto image = new QLabel;
-            image->setPixmap(QPixmap::fromImage(reader.read())
-                                 .scaled(900, 650, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-            l->addWidget(image);
-            dlg.exec();
+            auto image = reader.read();
+            if (image.isNull()) {
+                message("无法解码图片 · " + reader.errorString(), systemmessages::State::Error);
+                return;
+            }
+            auto preview = new ImagePreview(std::move(image), path, this);
+            preview->show();
         } else
             message("二进制文件 · " + QString::number(data.size()) + " 字节");
         return;

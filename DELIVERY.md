@@ -1,6 +1,6 @@
 # Simple IDE 交付与构建
 
-当前开发版本：**0.1.74**。这是持续自用验证的桌面应用；实现边界见 [技术架构](ARCHITECTURE.md)，产品行为见 [概要设计](DESIGN.md)。最新版本号以 CMakeLists.txt 为准。
+当前开发版本：**0.1.75**。这是持续自用验证的桌面应用；实现边界见 [技术架构](ARCHITECTURE.md)，产品行为见 [概要设计](DESIGN.md)。最新版本号以 CMakeLists.txt 为准。
 
 ## 当前状态
 
@@ -120,3 +120,5 @@ IDE_BENCHMARK=1 ./tools/check.sh
 0.1.73 内部命名同步统一为 SimpleIDE / simple_ide / org.simpleide.desktop，设置和缓存使用新标识，不迁移或读取旧版设置；移除旧产物名称兼容逻辑。
 
 0.1.74 接入已确认的应用图标，包含 16–1024 px PNG、macOS ICNS、Windows 多尺寸 ICO；应用窗口、Dock、EXE 与安装包共用设计，Linux 安装规则提供桌面入口和 hicolor 图标。图标生成工具仅开发时使用，不增加运行依赖。
+
+0.1.75 图片预览使用可移动、可调整大小的独立窗口，提供缩放、实际大小、适应窗口与画布拖动；小图片默认不放大，并通过统一布局模块记忆窗口位置和尺寸。
