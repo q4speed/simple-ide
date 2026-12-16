@@ -39,7 +39,6 @@ inline QString description(QAction *action) {
         {"branches", "查看本地和远程分支，并选择分支操作"},
         {"newBranch", "创建并切换到新分支"},
         {"stage", "先预览未跟踪的新文件，确认后执行 git add"},
-        {"unstage", "将所选文件移出暂存区，保留磁盘上的文件内容"},
         {"gitHistory", "查看提交历史、分支图及每次提交涉及的文件"},
         {"localChanges", "查看本地变更，按 Changelist 分类管理要提交的文件"},
         {"gitView", "打开 Git 工具区，并恢复上次使用的标签"},

@@ -127,10 +127,6 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
         if (saveGitDrafts("add", path) && gitui::stagePath(this, ws->root, path))
             scan(true);
     });
-    auto unstage = gitMenu->addAction("restore --staged", this, [this] {
-        if (gitui::stagePath(this, ws->root, gitTarget(), true))
-            scan(true);
-    });
     auto gitHistory = gitMenu->addAction(
         "log…", this, [this] { console->showGitLog(ws->root, contextPath.value_or(QString{})); });
     auto gitDiff = gitMenu->addAction("diff HEAD", this, [this] {
@@ -151,7 +147,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
         updateMode();
     });
     repoActions = {gitView, localChanges, pullBranch, commitChanges, pushBranch, fetchRemote, branches,
-                   newBranch,  stage,         unstage,    gitHistory,  gitDiff};
+                   newBranch, stage, gitHistory, gitDiff};
     auto projectBar = new QToolBar("项目", this);
     projectBar->setObjectName("projectHeader");
     projectBar->setProperty("role", "projectHeader");
@@ -652,7 +648,6 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     shortcuts::bind(branches, "branches", "Git");
     shortcuts::bind(newBranch, "newBranch", "Git");
     shortcuts::bind(stage, "stage", "Git");
-    shortcuts::bind(unstage, "unstage", "Git");
     shortcuts::bind(gitHistory, "gitHistory", "Git");
     shortcuts::bind(localChanges, "localChanges", "Git");
     shortcuts::bind(gitView, "gitView", "Git");

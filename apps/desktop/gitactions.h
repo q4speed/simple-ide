@@ -13,7 +13,7 @@ struct Branches {
     QString error;
 };
 Branches readBranches(const QString &root);
-bool stagePath(QWidget *, const QString &root, const QString &path, bool unstage = false);
+bool stagePath(QWidget *, const QString &root, const QString &path);
 bool fetch(QWidget *, const QString &root);
 bool push(QWidget *, const QString &root);
 bool createBranch(QWidget *, const QString &root, const std::function<bool()> &beforeChange,

@@ -38,7 +38,6 @@ QMenu *ProjectWindow::createProjectMenu(const QString &path) {
             if (!directory)
                 git->addAction(command("gitDiff"));
             git->addAction(command("stage"));
-            git->addAction(command("unstage"));
             git->addAction(command("gitHistory"));
             git->addSeparator();
         }
@@ -100,15 +99,6 @@ void ProjectWindow::updateGitActions() {
             if (repo && !snapshot.isIgnored(path))
                 for (const auto &untracked : snapshot.untracked)
                     if (path.isEmpty() || untracked == path || untracked.startsWith(path + "/")) {
-                        enabled = true;
-                        break;
-                    }
-        }
-        else if (id == "unstage") {
-            enabled = false;
-            if (repo && !snapshot.isIgnored(path))
-                for (const auto &staged : snapshot.staged)
-                    if (path.isEmpty() || staged == path || staged.startsWith(path + "/")) {
                         enabled = true;
                         break;
                     }

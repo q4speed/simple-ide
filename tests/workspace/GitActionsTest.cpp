@@ -62,16 +62,12 @@ int main(int argc, char **argv) {
         check(gitui::stagePath(nullptr, work.path(), "literal[1].txt"),
               "stage literal filename on unborn branch");
         check(git(work.path(), {"ls-files", "--cached"}) == "literal[1].txt", "pathspec must be literal");
-        check(gitui::stagePath(nullptr, work.path(), "literal[1].txt", true), "unstage unborn branch");
-        check(git(work.path(), {"ls-files", "--cached"}).isEmpty() &&
-                  QFileInfo::exists(work.filePath("literal[1].txt")),
-              "unstaging keeps local file");
         QDir(work.path()).mkdir("directory");
         write(work.filePath("directory/a.txt"), "a\n");
         write(work.filePath("directory/b.txt"), "b\n");
         confirmAdd();
         check(gitui::stagePath(nullptr, work.path(), "directory"), "stage directory");
-        check(git(work.path(), {"ls-files", "--cached"}).split('\n').size() == 2,
+        check(git(work.path(), {"ls-files", "--cached"}).split('\n').size() == 3,
               "directory staging stays scoped");
         confirmAdd();
         check(gitui::stagePath(nullptr, work.path(), ""), "stage project root");
@@ -83,10 +79,6 @@ int main(int argc, char **argv) {
               "add UI excludes tracked modifications");
         check(git(work.path(), {"diff", "--cached", "--name-only"}).isEmpty(),
               "tracked modification remains unstaged");
-        git(work.path(), {"--literal-pathspecs", "add", "--", "literal[1].txt"});
-        check(gitui::stagePath(nullptr, work.path(), "literal[1].txt", true), "unstage existing branch");
-        check(git(work.path(), {"diff", "--cached", "--name-only"}).isEmpty(),
-              "index restored without discarding edits");
         check(!gitui::stagePath(nullptr, work.path(), "../outside"), "reject paths outside project");
         int before = 0;
         input("feature/work");

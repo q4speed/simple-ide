@@ -18,7 +18,6 @@ bool validBranch(QWidget *parent, const QString &root, const QString &name) {
     }
     return true;
 }
-QString targetPath(const QString &path) { return path.isEmpty() ? QString(".") : path; }
 } // namespace
 
 gitui::Branches gitui::readBranches(const QString &root) {
@@ -62,21 +61,13 @@ gitui::Branches gitui::readBranches(const QString &root) {
         branches.items.prepend({current, "refs/heads/" + current, {}, false, true, true});
     return branches;
 }
-bool gitui::stagePath(QWidget *parent, const QString &root, const QString &path, bool unstage) {
+bool gitui::stagePath(QWidget *parent, const QString &root, const QString &path) {
     auto clean = QDir::cleanPath(path);
     if (QDir::isAbsolutePath(path) || clean == ".." || clean.startsWith("../")) {
         QMessageBox::warning(parent, "Git 路径", "请选择项目内的路径。");
         return false;
     }
-    if (!unstage)
-        return addWithPreview(parent, root, path);
-    QStringList args{"--literal-pathspecs"};
-    if (!query(root, {"rev-parse", "--verify", "HEAD"}).code)
-        args << "restore" << "--staged";
-    else
-        args << "rm" << "--cached" << "-r" << "--ignore-unmatch";
-    args << "--" << targetPath(path);
-    return !runOperation(parent, root, unstage ? "restore --staged" : "add", args).code;
+    return addWithPreview(parent, root, path);
 }
 bool gitui::fetch(QWidget *parent, const QString &root) {
     if (query(root, {"remote"}).text().isEmpty()) {
