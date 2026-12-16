@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "projectmenu.h"
 #include "theme.h"
+#include <algorithm>
 namespace recentprojects {
 QString normalized(const QString& path){if(path.trimmed().isEmpty())return {};QFileInfo info(path);auto canonical=info.canonicalFilePath();return QDir::cleanPath(canonical.isEmpty()?info.absoluteFilePath():canonical);}
 bool same(const QString& a,const QString& b){
@@ -44,10 +45,17 @@ void ProjectMenu::rebuild(){
     // Shared commands keep their shortcuts and ownership in the main window.
     for(auto command:commands)removeAction(command);QMenu::clear();for(auto command:commands)addAction(command);addSeparator();
     auto addProject=[this](const QString& path){auto action=new QWidgetAction(this);action->setText(QFileInfo(path).fileName());action->setData(path);action->setEnabled(QFileInfo(path).isDir());action->setToolTip(path);action->setDefaultWidget(new ProjectRow(this,action,path));addAction(action);connect(action,&QAction::triggered,this,[this,path]{if(openRequested)openRequested(path);});};
-    QStringList otherOpened;for(const auto& path:opened)if(!recentprojects::same(path,current))otherOpened<<path;
-    if(!otherOpened.isEmpty()){addAction("已打开项目")->setEnabled(false);for(const auto& path:otherOpened)addProject(path);addSeparator();}
-    addAction("最近项目")->setEnabled(false);bool any=false,missing=false;
-    for(const auto& path:recentprojects::paths())if(!recentprojects::same(path,current)&&!otherOpened.contains(path)){addProject(path);any=true;missing|=!QFileInfo(path).isDir();}
+    addAction("最近项目")->setEnabled(false);
+    bool any = false, missing = false;
+    for (const auto &path : recentprojects::paths()) {
+        if (recentprojects::same(path, current) ||
+            std::any_of(opened.cbegin(), opened.cend(),
+                        [&](const QString &tab) { return recentprojects::same(tab, path); }))
+            continue;
+        addProject(path);
+        any = true;
+        missing |= !QFileInfo(path).isDir();
+    }
     if(!any)addAction("暂无最近项目")->setEnabled(false);
     addSeparator();if(missing){auto clean=addAction("清理失效记录");connect(clean,&QAction::triggered,this,[]{recentprojects::removeMissing();});}
     auto clear=addAction("清空最近项目");clear->setEnabled(any);connect(clear,&QAction::triggered,this,[this]{recentprojects::clear(current);});

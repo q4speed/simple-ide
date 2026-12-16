@@ -28,6 +28,23 @@ int main(int argc,char** argv){
         check(recentprojects::paths().first()==a,"selection alone does not record an unsuccessful/canceled switch");
         popup();check(shared&&menu.actions().contains(open)&&open->shortcut()==QKeySequence::Open,"rebuilding preserves shared commands and shortcuts");open->trigger();menu.close();check(commands==1,"open project reuses existing action");
         popup();for(auto action:menu.actions())if(action->text()=="清理失效记录"){action->trigger();break;}menu.close();check(!recentprojects::paths().contains(missing),"remove missing history");
+        menu.setOpenProjects({a, b + "/."});
+        popup();
+        bool empty = false;
+        for (auto action : menu.actions()) {
+            check(action->text() != "已打开项目", "no open projects section");
+            check(!action->data().isValid(), "open tabs are excluded from recent rows");
+            empty |= action->text() == "暂无最近项目";
+        }
+        menu.close();
+        check(empty, "all recent projects open shows empty state");
+        menu.setOpenProjects({a});
+        popup();
+        int returned = 0;
+        for (auto action : menu.actions())
+            returned += action->data().toString() == b;
+        menu.close();
+        check(returned == 1, "closed project returns to recent menu once");
         recentprojects::clear(a);check(recentprojects::paths()==QStringList{a},"clear history preserves current project");
         for(int i=0;i<20;++i){auto path=temp.filePath("project-"+QString::number(i));QDir().mkpath(path);recentprojects::remember(path);}check(recentprojects::paths().size()==recentprojects::limit&&recentprojects::paths().first().endsWith("project-19"),"bounded recent projects");
         check(QSettings().value("projects/recent").toStringList()==recentprojects::paths(),"history persisted in settings");return 0;
