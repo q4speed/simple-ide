@@ -217,6 +217,10 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
         startDebug->setToolTip(
             runController->canDebug() ? "Debug" : "所选类型未提供 Debug 能力，或当前文件不是可运行入口。");
     };
+    auto renamePath = fileMenu->addAction("重命名…", this, [this] { renameProjectPath(gitTarget()); });
+    renamePath->setShortcut(QKeySequence(Qt::Key_F2));
+    renamePath->setToolTip("重命名文件或文件夹");
+    shortcuts::bind(renamePath, "renamePath", "文件");
     auto copyRelative = fileMenu->addAction("复制相对路径", this, [this] {
         QApplication::clipboard()->setText(gitTarget().isEmpty() ? "." : gitTarget());
     });
@@ -450,6 +454,8 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     m->addWidget(tabs);
     v->addWidget(pane);
     console = new Console;
+    console->beforeGitChange = [this](QString operation) { return saveGitDrafts(operation); };
+    console->repositoryChanged = [this] { scan(true); };
     console->commitRequested = [commitChanges]{commitChanges->trigger();};
     stop->setEnabled(false);
     auto syncStop = new QTimer(this);

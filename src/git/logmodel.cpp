@@ -29,6 +29,7 @@ Log read(const Query &query, processes::Cancellation cancel) {
     QStringList args{"--literal-pathspecs",
                      "log",
                      "--topo-order",
+                     "--parents",
                      "-z",
                      "-n",
                      QString::number(qBound(1, query.limit, 2000) + 1),
@@ -59,6 +60,21 @@ Log read(const Query &query, processes::Cancellation cancel) {
                                 QString::fromUtf8(fields[i + 3]),
                                 QString::fromUtf8(fields[i + 4]),
                                 QString::fromUtf8(fields[i + 5])};
+    }
+    value.head = gitprocess::execute(query.root, {"rev-parse", "--verify", "HEAD"}, {}, {}, cancel).text();
+    auto revert = gitprocess::execute(query.root, {"rev-parse", "--git-path", "REVERT_HEAD"}, {}, {}, cancel);
+    value.reverting = !revert.code && QFileInfo::exists(QDir(query.root).filePath(revert.text()));
+    // Bounded reachability query; never call an unclassified row 'pushed' after truncation.
+    auto unpublished = gitprocess::execute(query.root,
+        {"rev-list", "--topo-order", "--max-count=50001", "--all", "--not", "--remotes"}, {}, {}, cancel);
+    if (unpublished.code) value.publicationError = error(unpublished);
+    else {
+        auto ids = unpublished.text().split('\n', Qt::SkipEmptyParts);
+        const bool complete = ids.size() <= 50000;
+        QSet<QString> local(ids.begin(), ids.end());
+        for (auto &commit : value.commits)
+            commit.publication = local.contains(commit.oid) ? Publication::LocalOnly
+                : complete ? Publication::RemoteKnown : Publication::Unknown;
     }
     value.more = value.commits.size() > query.limit;
     if (value.more)

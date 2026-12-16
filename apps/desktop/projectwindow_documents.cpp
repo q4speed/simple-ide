@@ -112,6 +112,7 @@ void ProjectWindow::open(const QString &path) {
                 return;
             }
             auto preview = new ImagePreview(std::move(image), path, this);
+            preview->setWindowFilePath(abs);
             preview->show();
         } else
             message("二进制文件 · " + QString::number(data.size()) + " 字节");
@@ -123,8 +124,8 @@ void ProjectWindow::open(const QString &path) {
     if (!deleted && !watcher.files().contains(abs))
         watcher.addPath(abs);
     auto e = new Editor;
-    e->syntaxDiagnostic = [this, path](QString error) {
-        message("语法着色 · " + path + " · " + error, systemmessages::State::Warning);
+    e->syntaxDiagnostic = [this, e](QString error) {
+        message("语法着色 · " + docs.value(e).path + " · " + error, systemmessages::State::Warning);
     };
     e->viewChanged = [this] { updateMode(); };
     e->runEntry=[this](launches::Entry entry,launches::EntryAction action){runController->entry(entry,action);};
@@ -152,8 +153,8 @@ void ProjectWindow::open(const QString &path) {
     timer->setSingleShot(true);
     timer->setInterval(900);
     connect(e->code, &QsciScintilla::textChanged, timer, [timer] { timer->start(); });
-    connect(timer, &QTimer::timeout, e, [this, e, backup] {
-        if (docs.contains(e) && e->code->isModified() && !storeDraft(backup, {docs[e].disk, e->code->text()}))
+    connect(timer, &QTimer::timeout, e, [this, e] {
+        if (docs.contains(e) && e->code->isModified() && !storeDraft(draftFile(ws->root, docs[e].path), {docs[e].disk, e->code->text()}))
             message("草稿恢复副本写入失败", systemmessages::State::Error);
     });
     if (auto draft = restoreDraft(backup); draft && !deleted && decoded.format.utf8) {

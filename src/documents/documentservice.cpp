@@ -66,3 +66,53 @@ WriteResult write(const QString &path, const QByteArray &bytes, const DiskVersio
     return {WriteStatus::Saved, {}};
 }
 } // namespace documents
+
+QString documents::renamedPath(const QString &path, const QString &before, const QString &after) {
+    return path == before || path.startsWith(before + "/") ? after + path.mid(before.size()) : path;
+}
+documents::RenameResult documents::renamePath(const QString &root, const QString &relative,
+                                              const QString &name) {
+    auto failed = [&](QString error) { return RenameResult{relative, std::move(error), false}; };
+    if (relative.isEmpty() || QDir::isAbsolutePath(relative) || QDir::cleanPath(relative) != relative ||
+        relative == ".." || relative.startsWith("../") || relative == ".git" || relative.startsWith(".git/"))
+        return failed("不能重命名项目根目录或此路径。");
+    if (name.isEmpty() || name != name.trimmed() || name == "." || name == ".." || name.endsWith('.'))
+        return failed("请输入有效名称，名称不能以空格或句点结尾。");
+    for (auto c : name)
+        if (c.unicode() < 32 || QString("/\\:*?\"<>|").contains(c))
+            return failed("名称不能包含路径分隔符或 / \\ : * ? \" < > | 等字符。");
+    const auto stem = name.section('.', 0, 0).toUpper();
+    if (QStringList{"CON",  "PRN",  "AUX",  "NUL",  "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+                    "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}
+            .contains(stem))
+        return failed("此名称是系统保留名称，请选择其他名称。");
+    QDir base(root);
+    QFileInfo source(base.filePath(relative));
+    const auto canonicalRoot = base.canonicalPath();
+    const auto parent = source.absoluteDir().canonicalPath();
+    if (canonicalRoot.isEmpty() || parent.isEmpty() ||
+        (parent != canonicalRoot && !parent.startsWith(canonicalRoot + "/")) || !source.exists() ||
+        source.isSymLink())
+        return failed("文件不存在、是符号链接，或不在当前项目中。");
+    auto destination = QDir(source.path()).filePath(name);
+    auto resultPath = base.relativeFilePath(destination);
+    if (name == source.fileName())
+        return {relative, {}, false};
+    const QFileInfo target(destination);
+    const bool caseOnly = source.fileName().compare(name, Qt::CaseInsensitive) == 0;
+    if (target.exists() || target.isSymLink()) {
+        if (!caseOnly || target.canonicalFilePath() != source.canonicalFilePath())
+            return failed("已经存在同名文件或文件夹，未覆盖任何内容。");
+        const auto temporary = source.absoluteDir().filePath(
+            ".simple-ide-rename-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
+        if (!QDir().rename(source.absoluteFilePath(), temporary))
+            return failed("重命名失败，请检查目录权限。");
+        if (!QDir().rename(temporary, destination)) {
+            if (QDir().rename(temporary, source.absoluteFilePath()))
+                return failed("重命名失败，已恢复原名称。");
+            return {base.relativeFilePath(temporary), "无法恢复原名称，内容保留在：" + temporary, true};
+        }
+    } else if (!QDir().rename(source.absoluteFilePath(), destination))
+        return failed("重命名失败，请检查目录权限、名称长度或文件是否被占用。");
+    return {resultPath, {}, true};
+}

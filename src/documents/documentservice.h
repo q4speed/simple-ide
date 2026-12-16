@@ -24,3 +24,12 @@ struct WriteResult {
 };
 WriteResult write(const QString &, const QByteArray &, const DiskVersion &expected);
 } // namespace documents
+
+namespace documents {
+struct RenameResult {
+    QString path, error;
+    bool changed = false;
+};
+QString renamedPath(const QString &path, const QString &before, const QString &after);
+RenameResult renamePath(const QString &root, const QString &relative, const QString &name);
+} // namespace documents

@@ -51,6 +51,8 @@ Snapshot Workspace::scan(std::shared_ptr<std::atomic_bool> cancel) {
         if (code)
             result.head.clear();
         result.gitHead = result.head;
+        auto refs = runGit(root, {"for-each-ref", "--sort=refname", "--format=%(refname)%00%(objectname)%00%(upstream)"}, code);
+        if (!code) result.gitRefs = QCryptographicHash::hash(refs, QCryptographicHash::Sha256);
         result.staged = QSet<QString>();
         for (const auto &path : pathsFromGit(runGit(
                  root, {"diff", "--cached", "--name-only", "--relative", "--no-renames", "-z", "--", "."},

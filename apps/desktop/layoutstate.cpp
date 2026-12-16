@@ -114,6 +114,14 @@ class TreeState final : public Pending {
                 });
         schedule();
     }
+    void renamed(const QString &before, const QString &after) {
+        QSet<QString> next;
+        for (const auto &path : expanded)
+            next.insert(path == before || path.startsWith(before + "/") ? after + path.mid(before.size()) : path);
+        expanded = std::move(next);
+        dirty = true;
+        schedule();
+    }
     ~TreeState() override { savePaths(); }
 };
 class SplitState final : public Pending {
@@ -362,3 +370,7 @@ void setSuspended(QWidget *view, bool value) { view->setProperty("layoutStateSus
 bool customized(const QObject *view) { return view->property("layoutCustomized").toBool(); }
 void dock(QDockWidget *view, const QString &id) { new DockState(view, key("dock", id)); }
 } // namespace layoutstate
+
+void layoutstate::renamedTreePaths(QObject *binding, const QString &before, const QString &after) {
+    if (auto state = dynamic_cast<TreeState *>(binding)) state->renamed(before, after);
+}

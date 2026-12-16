@@ -22,6 +22,8 @@ class Console : public QWidget {
     bool gitViewActive() const;
     void showLocalChanges(const QString &root);
     std::function<void()> commitRequested;
+    std::function<bool(QString)> beforeGitChange;
+    std::function<void()> repositoryChanged;
     void showGitLog(const QString &root, const QString &path = {});
     void terminal(const QString &root);
     bool canStop() const;

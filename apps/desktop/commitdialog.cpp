@@ -122,22 +122,7 @@ class CommitDialog final : public QDialog {
     std::shared_ptr<changelists::Store> lists;
     QComboBox *changelist;
     QString classificationError;
-    QHash<QString, int> groupSources;
-    QString selectionKey() const {
-        return changelist->currentData().toString() + ":" + QString::number(int(mode()));
-    }
-    void chooseListSource() {
-        auto id = changelist->currentData().toString();
-        if (!groupSources.contains(id)) {
-            bool staged = false;
-            for (const auto &file : state.files)
-                if (lists->owner(file.path) == id)
-                    staged |= file.staged();
-            groupSources[id] = staged ? 1 : 0;
-        }
-        QSignalBlocker block(source);
-        source->setCurrentIndex(groupSources[id]);
-    }
+    QString selectionKey() const { return changelist->currentData().toString(); }
     void updateLists() {
         QSignalBlocker block(changelist);
         auto current = changelist->currentData().toString();
@@ -155,7 +140,6 @@ class CommitDialog final : public QDialog {
     }
     commitmodel::State state;
     ChangedFilesView *files;
-    QComboBox *source;
     QPlainTextEdit *message;
     QLineEdit *author;
     QCheckBox *amend, *signoff;
@@ -166,7 +150,7 @@ class CommitDialog final : public QDialog {
     QTimer debounce;
     bool updating = false, preparing = false, rebuild = false, refreshing = false, committing = false;
     bool previewing = false, previewAgain = false;
-    QString shownSource;
+    QString shownList;
     quint64 revision = 0, planRevision = 0, previewRevision = 0;
     QMap<QString, QSet<QString>> selections;
     QSet<QString> initialized;
@@ -176,10 +160,8 @@ class CommitDialog final : public QDialog {
         result.sort();
         return result;
     }
-    commitmodel::Source mode() const { return commitmodel::Source(source->currentData().toInt()); }
     void enabled() {
         changelist->setEnabled(!committing && !refreshing);
-        source->setEnabled(!committing && !refreshing);
         optionsPane->setEnabled(!committing && !refreshing);
         submit->setEnabled(classificationError.isEmpty() && lists->error().isEmpty() && !files->loading() &&
                            !committing && !refreshing && !preparing && plan && planRevision == revision &&
@@ -202,11 +184,10 @@ class CommitDialog final : public QDialog {
         updating = true;
         auto current = files->currentPath();
         auto index = selectionKey();
-        shownSource = index;
+        shownList = index;
         QSet<QString> eligible;
         for (const auto &file : state.files)
-            if (lists->owner(file.path) == changelist->currentData().toString() &&
-                (mode() != commitmodel::Source::Index || file.staged()))
+            if (lists->owner(file.path) == changelist->currentData().toString())
                 eligible.insert(file.path);
         if (!initialized.contains(index)) {
             selections[index] = eligible;
@@ -218,7 +199,7 @@ class CommitDialog final : public QDialog {
         for (const auto &file : state.files) {
             if (!eligible.contains(file.path))
                 continue;
-            char kind = mode() == commitmodel::Source::Index ? file.index : file.work;
+            char kind = file.work;
             if (kind == ' ')
                 kind = file.index;
             entries << filetree::Entry{file.path, kind, QString(QChar(file.index)) + QChar(file.work)};
@@ -239,7 +220,7 @@ class CommitDialog final : public QDialog {
         enabled();
         auto request = revision;
         auto paths = selectedPaths();
-        auto selectedMode = mode();
+        auto selectedMode = commitmodel::Source::WorkingTree;
         status->setText(QString("%1 files · 正在准备 commit 快照…").arg(paths.size()));
         auto watcher = new QFutureWatcher<commitmodel::PlanPtr>(this);
         connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, request] {
@@ -282,7 +263,7 @@ class CommitDialog final : public QDialog {
         auto request = previewRevision;
         auto snapshot = plan;
         auto selected = plan->paths.contains(path);
-        auto selectedMode = mode();
+        auto selectedMode = commitmodel::Source::WorkingTree;
         diffTitle->setText("Diff · " + path + (selected ? QString{} : " · 未勾选"));
         comparison->hide();
         previewNotice->setText("正在读取文件版本…");
@@ -345,7 +326,6 @@ class CommitDialog final : public QDialog {
             classificationError = lists->observe(changed);
             refreshing = false;
             updateLists();
-            chooseListSource();
             if (!classificationError.isEmpty()) {
                 status->setText(classificationError);
                 enabled();
@@ -485,12 +465,6 @@ class CommitDialog final : public QDialog {
         changelist->setMinimumContentsLength(18);
         bar->addWidget(changelist);
         updateLists();
-        bar->addWidget(new QLabel("Source"));
-        source = new QComboBox;
-        source->setObjectName("commitSource");
-        source->addItem("Working tree", int(commitmodel::Source::WorkingTree));
-        source->addItem("Staged", int(commitmodel::Source::Index));
-        bar->addWidget(source);
         refreshButton = new QToolButton;
         refreshButton->setObjectName("commitRefresh");
         refreshButton->setAutoRaise(true);
@@ -546,8 +520,7 @@ class CommitDialog final : public QDialog {
         signoff = new QCheckBox("commit --signoff");
         signoff->setObjectName("commitSignoff");
         form->addRow(signoff);
-        auto note = new QLabel("勾选仅决定本次 commit 的文件。\nWorking tree 使用完整磁盘内容；Staged "
-                               "保留部分暂存的边界。\n预览不会修改真实 index。");
+        auto note = new QLabel("勾选本次 commit 的文件。\n使用所选文件的当前磁盘内容，未勾选文件保留现状。");
         note->setWordWrap(true);
         note->setProperty("role", "muted");
         form->addRow(note);
@@ -594,7 +567,7 @@ class CommitDialog final : public QDialog {
         connect(files, &ChangedFilesView::checksChanged, this, [this](QSet<QString> paths) {
             if (updating)
                 return;
-            selections[shownSource] = std::move(paths);
+            selections[shownList] = std::move(paths);
             schedule();
         });
         connect(files->selectionModel(), &QItemSelectionModel::currentChanged, this, [this] {
@@ -606,18 +579,10 @@ class CommitDialog final : public QDialog {
             if (!updating)
                 preview();
         });
-        connect(source, &QComboBox::currentIndexChanged, this, [this] {
-            groupSources[changelist->currentData().toString()] = source->currentIndex();
-            populate();
-        });
-        connect(changelist, &QComboBox::currentIndexChanged, this, [this] {
-            chooseListSource();
-            populate();
-        });
+        connect(changelist, &QComboBox::currentIndexChanged, this, [this] { populate(); });
         connect(lists.get(), &changelists::Store::changed, this, [this] {
             if (!refreshing && !committing) {
                 updateLists();
-                chooseListSource();
                 populate();
             }
         });

@@ -77,6 +77,67 @@ int main(int argc, char **argv) {
             QTest::keyClick(&parser, Qt::Key_Up);
             check(sent.last()[0].toByteArray() == QByteArray("\x1b[A"), "arrow key protocol");
         }
+        {
+            TerminalView plain, segmented;
+            plain.resize(1000, 180);
+            segmented.resize(1000, 180);
+            plain.show();
+            segmented.show();
+            const QString prompt = "wiki-star % cd/opt/long/path-without-extra-spaces";
+            plain.receive(prompt.toUtf8());
+            QByteArray styled;
+            for (int i = 0; i < prompt.size(); ++i) {
+                styled += i % 2 ? "\x1b[39m" : "\x1b[38;2;224;229;236m";
+                styled += prompt.mid(i, 1).toUtf8();
+            }
+            segmented.receive(styled);
+            QTest::qWait(30);
+            auto plainImage = plain.viewport()->grab().toImage();
+            auto segmentedImage = segmented.viewport()->grab().toImage();
+            if (argc > 1) {
+                plainImage.save(QString::fromLocal8Bit(argv[1]) + ".plain.png");
+                segmentedImage.save(QString::fromLocal8Bit(argv[1]) + ".segmented.png");
+            }
+            check(plainImage == segmentedImage,
+                  "text and cursor positions must not depend on ANSI run boundaries");
+            // Mouse selection uses the same fractional grid as drawing, including a genuine space.
+            const auto width = QFontMetricsF(plain.font()).horizontalAdvance('M');
+            const auto height = qCeil(QFontMetricsF(plain.font()).height());
+            QInputMethodQueryEvent query(Qt::ImCursorRectangle);
+            QCoreApplication::sendEvent(&plain, &query);
+            check(qAbs(query.value(Qt::ImCursorRectangle).toRectF().x() - (10 + prompt.size() * width)) < .01,
+                  "cursor must follow the fractional grid without cumulative rounding");
+            QTest::mousePress(plain.viewport(), Qt::LeftButton, Qt::NoModifier,
+                              QPoint(qRound(10 + 12.2 * width), 10 + height / 2));
+            QTest::mouseMove(plain.viewport(), QPoint(qRound(10 + 13.2 * width), 10 + height / 2));
+            QTest::mouseRelease(plain.viewport(), Qt::LeftButton, Qt::NoModifier,
+                                QPoint(qRound(10 + 13.2 * width), 10 + height / 2));
+            check(plain.selectedText() == "cd", "selection must align with terminal character cells");
+            if (argc > 1)
+                segmented.grab().save(QString::fromLocal8Bit(argv[1]) + ".grid.png");
+            QInputMethodQueryEvent beforeSpace(Qt::ImCursorRectangle);
+            QCoreApplication::sendEvent(&segmented, &beforeSpace);
+            segmented.receive(" ");
+            QInputMethodQueryEvent afterSpace(Qt::ImCursorRectangle);
+            QCoreApplication::sendEvent(&segmented, &afterSpace);
+            check(qAbs(afterSpace.value(Qt::ImCursorRectangle).toRectF().x() -
+                       beforeSpace.value(Qt::ImCursorRectangle).toRectF().x() - width) < .01,
+                  "a real space must advance the cursor by exactly one cell");
+            segmented.receive("/opt");
+            check(segmented.screenText().trimmed().endsWith("spaces /opt"), "actual spaces must be retained");
+            if (argc > 1) {
+                TerminalView busy;
+                busy.resize(1200, 500);
+                busy.show();
+                const QByteArray row("wiki-star % cd /opt/project; printf 'wide UTF-8 text and colour output'; 0123456789");
+                for (int i = 0; i < 20; ++i) busy.receive(row + "\r\n");
+                busy.viewport()->grab();
+                QElapsedTimer render;
+                render.start();
+                for (int i = 0; i < 100; ++i) busy.viewport()->grab();
+                qInfo() << "TERMINAL_GRID_PAINT average_us=" << render.nsecsElapsed() / 100000;
+            }
+        }
         console.terminal(root.path());
         auto tabs = console.findChild<QTabWidget *>();
         check(tabs->count() == 1, "one local session");

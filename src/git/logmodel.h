@@ -5,8 +5,10 @@ namespace gitlog {
 struct Ref {
     QString name, value, group;
 };
+enum class Publication { Unknown, LocalOnly, RemoteKnown };
 struct Commit {
     QString oid, parents, author, date, refs, subject;
+    Publication publication = Publication::Unknown;
 };
 struct Query {
     QString root, ref, path;
@@ -15,7 +17,8 @@ struct Query {
 struct Log {
     QList<Commit> commits;
     QList<Ref> refs;
-    QString error;
+    QString error, head, publicationError;
+    bool reverting = false;
     bool more = false;
 };
 struct File {

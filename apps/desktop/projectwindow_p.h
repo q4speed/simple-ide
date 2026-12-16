@@ -45,6 +45,7 @@ class ProjectWindow : public QMainWindow {
     ~ProjectWindow() override;
     void setSessionActive(bool active, const QStringList &opened);
     void open(const QString &path);
+    void renameProjectPath(const QString &path);
     void reloadDocument(Editor *, bool baselineChanged);
     QMenu *createProjectMenu(const QString &path);
     void showProjectContext(const QString &path, const QPoint &position);
@@ -94,7 +95,7 @@ class ProjectWindow : public QMainWindow {
     QFileSystemWatcher watcher;
     QTimer wake, poll;
     bool scanning = false, rescanRequested = false;
-    quint64 treeGeneration = 0;
+    quint64 treeGeneration = 0, pathRevision = 0;
     std::shared_ptr<std::atomic_bool> scanCancellation = std::make_shared<std::atomic_bool>(false);
     Snapshot snapshot;
     QHash<QString, QByteArray> pendingSavedColors;

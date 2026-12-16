@@ -221,3 +221,13 @@ QString Store::remove(const QString &id) {
     return write(std::move(next));
 }
 } // namespace changelists
+
+QString changelists::Store::renamedPaths(const QString &before, const QString &after) {
+    if (!validPath(before) || !validPath(after)) return "Changelist 收到无效文件路径。";
+    auto next = state;
+    for (auto it = state.owners.cbegin(); it != state.owners.cend(); ++it)
+        if (it.key() == before || it.key().startsWith(before + "/"))
+            next.owners[after + it.key().mid(before.size())] = it.value();
+    if (next.owners.size() > 100000) return "改动文件超过 Changelist 的 100000 文件上限。";
+    return next.owners == state.owners ? loadError : write(std::move(next));
+}

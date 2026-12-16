@@ -191,8 +191,9 @@ int main(int argc, char **argv) {
         put(root + "/b.txt", "staged-b\n");
         git(root, {"add", "b.txt"});
         put(root + "/b.txt", "working-b\n");
+        put(root + "/d.txt", "unselected working file\n");
         QObject::disconnect(&poll, nullptr, &app, nullptr);
-        bool stagedSubmitted = false;
+        bool workingSubmitted = false, selectedWorking = false;
         QObject::connect(&poll, &QTimer::timeout, &app, [&] {
             auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
             if (!dialog || dialog->objectName() != "commitDialog")
@@ -200,17 +201,22 @@ int main(int argc, char **argv) {
             auto files = dialog->findChild<ChangedFilesView *>("commitFiles");
             if (files->loading() || !files->findPath("b.txt").isValid())
                 return;
-            if (files->checkedPaths() != QSet<QString>{"b.txt"} ||
-                dialog->findChild<QComboBox *>("commitSource")->currentIndex() != 1) {
-                failure = "staged category lost selection boundary";
-                dialog->reject();
-                return;
+            if (!selectedWorking) {
+                if (files->checkedPaths() != QSet<QString>{"b.txt", "d.txt"} ||
+                    !files->findPath("d.txt").isValid() || dialog->findChild<QComboBox *>("commitSource")) {
+                    failure = "commit must show all staged and unstaged working-tree files without Source";
+                    dialog->reject();
+                    return;
+                }
+                files->checkPath("d.txt", false);
+                selectedWorking = true;
             }
-            dialog->findChild<QPlainTextEdit *>("commitMessage")->setPlainText("fix: staged category only");
+            dialog->findChild<QPlainTextEdit *>("commitMessage")
+                ->setPlainText("fix: selected working file only");
             auto submit = dialog->findChild<QToolButton *>("commitSubmit");
             if (!submit->isEnabled())
                 return;
-            stagedSubmitted = true;
+            workingSubmitted = true;
             poll.stop();
             submit->click();
         });
@@ -219,11 +225,13 @@ int main(int argc, char **argv) {
         gitui::commit(&owner, root);
         timeout.stop();
         poll.stop();
-        check(stagedSubmitted && failure.isEmpty(), "partial staged category commit completes");
-        check(git(root, {"show", "HEAD:b.txt"}) == "staged-b" &&
-                  git(root, {"diff", "--name-only"}) == "b.txt" &&
-                  git(root, {"diff", "--cached", "--name-only"}) == "c.txt" && store->owner("b.txt") == later,
-              "staged commit keeps remaining draft in its category and leaves other staged group untouched");
+        check(workingSubmitted && failure.isEmpty(), "selected working-tree commit completes");
+        check(git(root, {"show", "HEAD:b.txt"}) == "working-b" &&
+                  git(root, {"diff", "--name-only"}).isEmpty() &&
+                  git(root, {"diff", "--cached", "--name-only"}) == "c.txt" &&
+                  git(root, {"ls-tree", "--name-only", "HEAD", "--", "d.txt"}).isEmpty() &&
+                  QFileInfo::exists(root + "/d.txt") && store->owner("d.txt") == later,
+              "commit uses latest selected disk contents and preserves unselected files and staged groups");
         return 0;
     } catch (const std::exception &e) {
         qCritical() << e.what();

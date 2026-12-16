@@ -26,6 +26,7 @@ public:
     bool isMarkdown()const{return markdown;}
     int markdownMode()const{return currentMarkdownMode;}
     void setMarkdownMode(int mode);
+    void setFilePath(const QString &path, bool allowMarkdown=true);
     void load(const QString &path, const QString &text, bool readOnly,bool allowMarkdown=true);
     void setBaseline(QString text);
     void clearBaseline();

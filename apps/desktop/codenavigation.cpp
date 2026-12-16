@@ -1,3 +1,4 @@
+#include "documentservice.h"
 // SPDX-License-Identifier: GPL-3.0-only
 #include "codenavigation.h"
 #include "editor.h"
@@ -239,23 +240,37 @@ void CodeNavigation::attach(Editor *editor, QString path) {
             client->cancel();
         timer->start();
     });
-    connect(timer, &QTimer::timeout, this, [this, target, path] {
-        if (!target)
+    connect(timer, &QTimer::timeout, this, [this, target] {
+        if (!target || !files.contains(target))
             return;
+        const auto path = files.value(target);
         auto profile = navigation::profile(path);
         auto client = clients.value(profile.id);
         if (client && client->running() && target->code->length() <= 2 * 1024 * 1024)
             client->update(path, target->code->text(), profile.language);
     });
-    connect(editor, &QObject::destroyed, this, [this, editor, path] {
+    connect(editor, &QObject::destroyed, this, [this, editor] {
         ++generation;
         lookup.reset();
-        files.remove(editor);
+        const auto path = files.take(editor);
         for (auto client : clients) {
             client->cancel();
             client->closeDocument(path);
         }
     });
+}
+void CodeNavigation::renamed(const QString &before, const QString &after) {
+    cancelRequests();
+    for (auto it = files.begin(); it != files.end(); ++it) {
+        auto next = documents::renamedPath(it.value(), before, after);
+        if (next == it.value()) continue;
+        for (auto client : clients) client->closeDocument(it.value());
+        it.value() = next;
+        it.key()->setProperty("navigationPath", next);
+        if (auto link = dynamic_cast<Gesture *>(it.key()->code->findChild<QObject *>("codeNavigationGesture")))
+            link->clear();
+    }
+    for (auto &location : history) location.path = documents::renamedPath(location.path, before, after);
 }
 void CodeNavigation::prepare(Editor *editor) {
     if (editor && files.contains(editor) && editor->code->isVisible())

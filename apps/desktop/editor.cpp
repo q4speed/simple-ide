@@ -341,12 +341,15 @@ void Editor::applyFont() {
 void Editor::refreshLanguages() { highlight(languagePath);configureOriginalStyles();paintHunks();runGutter->setFile(runEntry?languagePath:QString{}); }
 void Editor::load(const QString &path, const QString &text, bool ro,bool allowMarkdown) {
     clearBaseline();
-    highlight(path);
-    applyFont();
     code->setText(text);
-    runGutter->setFile(runEntry?path:QString{});
     code->setModified(false);
     code->setReadOnly(ro);
+    setFilePath(path, allowMarkdown);
+    applyFont();
+}
+void Editor::setFilePath(const QString &path, bool allowMarkdown) {
+    highlight(path);
+    runGutter->setFile(runEntry?path:QString{});
     auto ext=QFileInfo(path).suffix().toLower();
     markdown=allowMarkdown&&(ext=="md"||ext=="markdown"||ext=="mdown");
     if(markdown){

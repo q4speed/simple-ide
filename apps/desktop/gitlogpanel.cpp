@@ -1,3 +1,5 @@
+#include "gitgraphdelegate.h"
+#include "gitlogactions.h"
 // SPDX-License-Identifier: GPL-3.0-only
 #include "layoutstate.h"
 #include "gitlogpanel.h"
@@ -18,6 +20,7 @@ QThreadPool &pool() {
     Q_UNUSED(setup);
     return p;
 }
+struct GraphQuery { QList<gitlog::Commit> commits; QSet<QString> visible; };
 struct DetailQuery {
     QString root, oid;
 };
@@ -35,6 +38,9 @@ struct GitLogPanel::Impl {
     QToolButton *more;
     LatestTask<gitlog::Query, gitlog::Log> *logTask;
     LatestTask<DetailQuery, gitlog::Detail> *detailTask;
+    LatestTask<GraphQuery, gitgraph::Graph> *graphTask;
+    GitGraphDelegate *graphDelegate;
+    gitlog::Log loaded;
     explicit Impl(GitLogPanel *widget, QString directory) : view(widget), root(std::move(directory)) {
         view->setObjectName("gitLogPanel");
         auto layout = new QVBoxLayout(view);
@@ -75,6 +81,22 @@ struct GitLogPanel::Impl {
         commits = new QTreeWidget;
         commits->setObjectName("gitCommits");
         commits->setRootIsDecorated(false);
+        graphDelegate = new GitGraphDelegate(commits);
+        commits->setItemDelegateForColumn(0, graphDelegate);
+        commits->setContextMenuPolicy(Qt::CustomContextMenu);
+        QObject::connect(commits, &QTreeWidget::customContextMenuRequested, view, [this](QPoint point) {
+            auto item = commits->itemAt(point);
+            if (!item || updating || !commits->isEnabled()) return;
+            commits->setCurrentItem(item);
+            const auto oid = item->data(0, Qt::UserRole).toString();
+            for (const auto &commit : loaded.commits) if (commit.oid == oid) {
+                std::unique_ptr<QMenu> menu(gitlogui::contextMenu(view, root, commit, loaded.head, loaded.reverting,
+                    [this](QString operation) { return !view->beforeChange || view->beforeChange(operation); },
+                    [this] { load(); if (view->repositoryChanged) view->repositoryChanged(); }));
+                menu->exec(commits->viewport()->mapToGlobal(point));
+                break;
+            }
+        });
         commits->setUniformRowHeights(true);
         commits->setHeaderLabels({"Commit", "Author", "Date", "Hash"});
         commits->header()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
@@ -120,6 +142,13 @@ struct GitLogPanel::Impl {
             view, &pool(), [](auto q, auto token) { return gitlog::read(q, token); });
         detailTask = new LatestTask<DetailQuery, gitlog::Detail>(
             view, &pool(), [](auto q, auto token) { return gitlog::detail(q.root, q.oid, token); });
+        graphTask = new LatestTask<GraphQuery, gitgraph::Graph>(view, &pool(),
+            [](auto query, auto token) { return gitgraph::build(query.commits, query.visible, token); });
+        graphTask->completed = [this](auto graph) {
+            graphDelegate->graph = std::move(graph);
+            commits->setProperty("graphLanes", graphDelegate->graph.lanes);
+            commits->viewport()->update();
+        };
         logTask->completed = [this](auto result) { showLog(std::move(result)); };
         detailTask->completed = [this](auto result) { showDetail(std::move(result)); };
         QObject::connect(refresh, &QToolButton::clicked, view, [this] { load(); });
@@ -154,6 +183,8 @@ struct GitLogPanel::Impl {
     }
     void load() {
         status->setText("Loading Git log…");
+        graphTask->invalidate();
+        graphDelegate->graph = {};
         more->setEnabled(false);
         detailTask->invalidate();
         selected = {};
@@ -163,6 +194,8 @@ struct GitLogPanel::Impl {
         logTask->submit({root, ref, path, limit});
     }
     void showLog(gitlog::Log result) {
+        loaded = result;
+        graphDelegate->head = result.head;
         updating = true;
         QString previous =
             commits->currentItem() ? commits->currentItem()->data(0, Qt::UserRole).toString() : QString{};
@@ -192,12 +225,16 @@ struct GitLogPanel::Impl {
         QTreeWidgetItem *chosen = nullptr;
         for (const auto &commit : result.commits) {
             auto date = QDateTime::fromString(commit.date, Qt::ISODate).toLocalTime().toString("MM-dd HH:mm");
-            auto title = commit.subject.left(300) +
+            auto title = (commit.publication == gitlog::Publication::LocalOnly ? QString("↑ ") :
+                          commit.publication == gitlog::Publication::Unknown ? QString("? ") : QString{}) + commit.subject.left(300) +
                          (commit.refs.isEmpty() ? QString{} : "   [" + commit.refs.left(200) + "]");
             auto item = new QTreeWidgetItem(commits, {title, commit.author, date, commit.oid.left(8)});
             item->setData(0, Qt::UserRole, commit.oid);
+            item->setData(0, Qt::UserRole + 2, int(commit.publication));
             item->setToolTip(0,
-                             commit.subject.left(4096) + "\n" + commit.refs.left(4096) + "\n" + commit.oid);
+                             commit.subject.left(4096) + "\n" + commit.refs.left(4096) + "\n" + commit.oid + "\n" +
+                             (commit.publication == gitlog::Publication::LocalOnly ? "未 Push（基于本地远程跟踪信息）"
+                              : commit.publication == gitlog::Publication::RemoteKnown ? "已在已知远程分支中（基于本地跟踪信息）" : "Push 状态暂不确定"));
             if (commit.oid == previous)
                 chosen = item;
         }
@@ -211,10 +248,11 @@ struct GitLogPanel::Impl {
         }
         updating = false;
         more->setEnabled(result.more && limit < 2000);
-        status->setText(result.error.isEmpty() ? QString("%1 commits · %2")
+        status->setText(result.error.isEmpty() ? QString("%1 commits · %2 · ↑ 未 Push · ◎ HEAD")
                                                      .arg(result.commits.size())
                                                      .arg(ref.isEmpty() ? "All branches" : ref)
                                                : result.error);
+        status->setToolTip("◎ HEAD · ↑ 未 Push；Push 状态基于本地远程跟踪信息，Fetch 后更新。" + result.publicationError);
         applyFilter();
         if (!chosen || chosen->isHidden())
             for (int i = 0; i < commits->topLevelItemCount(); ++i)
@@ -252,6 +290,11 @@ struct GitLogPanel::Impl {
             }
         }
         filter->setToolTip("筛选已加载提交的说明、作者和 hash");
+        QSet<QString> visible;
+        for (int i = 0; i < commits->topLevelItemCount(); ++i)
+            if (!commits->topLevelItem(i)->isHidden()) visible.insert(commits->topLevelItem(i)->data(0, Qt::UserRole).toString());
+        graphDelegate->graph.rows.clear();
+        graphTask->submit({loaded.commits, visible});
     }
     void showDetail(gitlog::Detail value) {
         selected = std::move(value);

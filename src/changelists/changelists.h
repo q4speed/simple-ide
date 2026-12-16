@@ -30,6 +30,7 @@ class Store final : public QObject {
     QString setDefault(const QString &id);
     QString remove(const QString &id);
     QString move(const QSet<QString> &paths, const QString &id);
+    QString renamedPaths(const QString &before, const QString &after);
   signals:
     void changed();
 };

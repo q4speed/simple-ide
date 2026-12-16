@@ -23,6 +23,7 @@ QMenu *ProjectWindow::createProjectMenu(const QString &path) {
     };
     if (!directory)
         menu->addAction("打开", this, [this, path] { open(path); });
+    add("renamePath");
     add("projectSearch");
     menu->addSeparator();
     add("copyRelativePath");
@@ -76,6 +77,11 @@ QString ProjectWindow::gitTarget() const {
 }
 
 void ProjectWindow::updateGitActions() {
+    if (auto action = command("renamePath")) {
+        const auto path = ws ? gitTarget() : QString{};
+        const QFileInfo info(ws ? QDir(ws->root).filePath(path) : QString{});
+        action->setEnabled(!path.isEmpty() && info.exists() && !info.isSymLink());
+    }
     if (!ws || repoActions.isEmpty())
         return;
     auto path = gitTarget();
@@ -183,12 +189,14 @@ void ProjectWindow::scan(bool urgent) {
     }
     scanning = true;
     auto owner = ws;
+    const auto revision = pathRevision;
     auto watch = new QFutureWatcher<Snapshot>(this);
-    connect(watch, &QFutureWatcherBase::finished, this, [this, watch, owner] {
+    connect(watch, &QFutureWatcherBase::finished, this, [this, watch, owner, revision] {
         scanning = false;
         auto next = watch->result();
         watch->deleteLater();
-        if (owner != ws) {
+        if (owner != ws || revision != pathRevision) {
+            rescanRequested = false;
             scan();
             return;
         }
@@ -203,11 +211,12 @@ void ProjectWindow::scan(bool urgent) {
         bool localGitChanged=snapshot.head!=next.head || snapshot.changes!=next.changes || snapshot.staged!=next.staged || snapshot.untracked!=next.untracked || snapshot.gitAdded!=next.gitAdded;
         auto oldHead = snapshot.head;
         auto oldGitHead = snapshot.gitHead;
+        const bool referencesChanged = snapshot.gitRefs != next.gitRefs || snapshot.branch != next.branch;
         auto previousRevisions = std::move(snapshot.revisions);
         snapshot = std::move(next);
         codeNavigation->filesChanged(previousRevisions,snapshot.revisions);
         if (console->isVisible()) {
-            if(oldGitHead!=snapshot.gitHead)console->refreshGitLog();
+            if(oldGitHead!=snapshot.gitHead || referencesChanged)console->refreshGitLog();
             else if(localGitChanged)console->refreshLocalChanges();
         }
         auto branch = snapshot.branch;

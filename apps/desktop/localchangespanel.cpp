@@ -50,6 +50,12 @@ struct LocalChangesPanel::Impl {
         refreshButton->setEnabled(false);
         auto watcher = new QFutureWatcher<commitmodel::State>(view);
         QObject::connect(watcher, &QFutureWatcherBase::finished, view, [this, watcher] {
+            if (again) {
+                watcher->deleteLater();
+                reading = false;
+                refresh();
+                return;
+            }
             state = watcher->result();
             watcher->deleteLater();
             if (state.error.isEmpty() && state.repositoryRoot != root) {

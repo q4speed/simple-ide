@@ -10,6 +10,8 @@ class GitLogPanel final : public QWidget {
     explicit GitLogPanel(QString root, QString path = {}, QWidget *parent = nullptr);
     ~GitLogPanel() override;
     std::function<void(QString)> openFile;
+    std::function<bool(QString)> beforeChange;
+    std::function<void()> repositoryChanged;
     void refresh();
     void setPath(const QString &);
 };

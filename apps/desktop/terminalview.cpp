@@ -28,7 +28,9 @@ struct TerminalView::Impl {
     terminals::Session *session;
     VTerm *term;
     VTermScreen *screen;
-    int rows = 24, columns = 80, cellWidth = 9, cellHeight = 20, ascent = 15;
+    int rows = 24, columns = 80, cellHeight = 20, ascent = 15;
+    qreal cellWidth = 9;
+    QCache<QString, QStaticText> glyphs{2048};
     bool cursorVisible = true, alternate = false;
     int mouseMode = 0, trimmed = 0;
     qsizetype historyBytes = 0;
@@ -51,7 +53,7 @@ struct TerminalView::Impl {
         return result;
     }
     QPoint position(QPoint point) const {
-        return QPoint(qBound(0, (point.x() - inset) / cellWidth, columns - 1),
+        return QPoint(qBound(0, qFloor((point.x() - inset) / cellWidth), columns - 1),
                       view->verticalScrollBar()->value() +
                           qBound(0, (point.y() - inset) / cellHeight, rows - 1));
     }
@@ -216,10 +218,11 @@ void TerminalView::start(QString program, QStringList arguments, QString cwd, QP
 terminals::Session *TerminalView::session() const { return impl->session; }
 void TerminalView::applyFont() {
     setFont(appearance::codeFont());
-    QFontMetrics metrics(font());
-    impl->cellWidth = qMax(1, metrics.horizontalAdvance('M'));
-    impl->cellHeight = qMax(1, metrics.height());
-    impl->ascent = metrics.ascent();
+    QFontMetricsF metrics(font());
+    impl->cellWidth = qMax(1.0, metrics.horizontalAdvance('M'));
+    impl->cellHeight = qMax(1, qCeil(metrics.height()));
+    impl->ascent = qCeil(metrics.ascent());
+    impl->glyphs.clear();
     resizeEvent(nullptr);
 }
 void TerminalView::receive(const QByteArray &data) {
@@ -234,7 +237,7 @@ void TerminalView::resizeEvent(QResizeEvent *event) {
     if (event)
         QAbstractScrollArea::resizeEvent(event);
     int rows = qBound(2, (viewport()->height() - 2 * inset) / impl->cellHeight, 500),
-        columns = qBound(2, (viewport()->width() - 2 * inset) / impl->cellWidth, 1000);
+        columns = qBound(2, qFloor((viewport()->width() - 2 * inset) / impl->cellWidth), 1000);
     if (rows != impl->rows || columns != impl->columns) {
         bool tail = verticalScrollBar()->value() == verticalScrollBar()->maximum();
         int old = verticalScrollBar()->value();
@@ -253,58 +256,83 @@ void TerminalView::paintEvent(QPaintEvent *) {
     QPainter painter(viewport());
     painter.fillRect(viewport()->rect(), QColor(theme::canvas));
     const int top = verticalScrollBar()->value();
-    for (int row = 0; row < impl->rows; ++row) {
-        int col = 0;
-        while (col < impl->columns) {
-            auto c = impl->cell(top + row, col);
-            if (c.width == 0) {
-                ++col;
-                continue;
+    // Paint backgrounds before any glyphs: fractional cell edges and italic
+    // overhang must not be erased merely because ANSI colours split a run.
+    for (bool backgrounds : {true, false}) {
+        for (int row = 0; row < impl->rows; ++row) {
+            int col = 0;
+            while (col < impl->columns) {
+                auto c = impl->cell(top + row, col);
+                if (c.width == 0) {
+                    ++col;
+                    continue;
+                }
+                auto fg = color(impl->screen, c.fg), bg = color(impl->screen, c.bg);
+                if (c.attrs.reverse)
+                    qSwap(fg, bg);
+                if (impl->selected(top + row, col)) {
+                    bg = QColor("#365777");
+                    fg = QColor(Qt::white);
+                }
+                auto font = this->font();
+                font.setBold(c.attrs.bold);
+                font.setItalic(c.attrs.italic);
+                font.setUnderline(c.attrs.underline);
+                font.setStrikeOut(c.attrs.strike);
+                QList<QPair<int, QString>> cells;
+                cells.append({col, c.attrs.conceal ? QString(" ") : text(c)});
+                int width = qMax(1, int(c.width)), end = col + width;
+                while (end < impl->columns && c.width == 1) {
+                    auto next = impl->cell(top + row, end);
+                    if (next.width != 1 || memcmp(&next.attrs, &c.attrs, sizeof(c.attrs)) ||
+                        memcmp(&next.fg, &c.fg, sizeof(c.fg)) || memcmp(&next.bg, &c.bg, sizeof(c.bg)) ||
+                        impl->selected(top + row, end) != impl->selected(top + row, col))
+                        break;
+                    cells.append({end, next.attrs.conceal ? QString(" ") : text(next)});
+                    ++end;
+                }
+                QRectF rect(inset + col * impl->cellWidth, inset + row * impl->cellHeight,
+                            (end - col) * impl->cellWidth, impl->cellHeight);
+                if (backgrounds) {
+                    painter.fillRect(rect, bg);
+                    col = end;
+                    continue;
+                }
+                painter.setPen(fg);
+                painter.setFont(font);
+                // Terminal cells, not text shaping or rounded font advances, determine positions.
+                // Cache shaped cell text so ordinary output does not reshape each glyph on every paint.
+                const auto fontKey = font.key() + QChar(0);
+                const qreal top = rect.y() + impl->ascent - QFontMetricsF(font).ascent();
+                for (const auto &[column, value] : cells) {
+                    if (value == " " && !c.attrs.underline && !c.attrs.strike)
+                        continue;
+                    const auto key = fontKey + value;
+                    auto glyph = impl->glyphs.object(key);
+                    if (!glyph) {
+                        glyph = new QStaticText(value);
+                        glyph->setTextFormat(Qt::PlainText);
+                        glyph->prepare(QTransform(), font);
+                        impl->glyphs.insert(key, glyph);
+                    }
+                    painter.drawStaticText(QPointF(inset + column * impl->cellWidth, top), *glyph);
+                }
+                col = end;
             }
-            auto fg = color(impl->screen, c.fg), bg = color(impl->screen, c.bg);
-            if (c.attrs.reverse)
-                qSwap(fg, bg);
-            if (impl->selected(top + row, col)) {
-                bg = QColor("#365777");
-                fg = QColor(Qt::white);
-            }
-            auto font = this->font();
-            font.setBold(c.attrs.bold);
-            font.setItalic(c.attrs.italic);
-            font.setUnderline(c.attrs.underline);
-            font.setStrikeOut(c.attrs.strike);
-            QString run = c.attrs.conceal ? QString(" ") : text(c);
-            int width = qMax(1, int(c.width)), end = col + width;
-            while (end < impl->columns && c.width == 1) {
-                auto next = impl->cell(top + row, end);
-                if (next.width != 1 || memcmp(&next.attrs, &c.attrs, sizeof(c.attrs)) ||
-                    memcmp(&next.fg, &c.fg, sizeof(c.fg)) || memcmp(&next.bg, &c.bg, sizeof(c.bg)) ||
-                    impl->selected(top + row, end) != impl->selected(top + row, col))
-                    break;
-                run += next.attrs.conceal ? QString(" ") : text(next);
-                ++end;
-            }
-            QRect rect(inset + col * impl->cellWidth, inset + row * impl->cellHeight,
-                       (end - col) * impl->cellWidth, impl->cellHeight);
-            painter.fillRect(rect, bg);
-            painter.setPen(fg);
-            painter.setFont(font);
-            painter.drawText(QPoint(rect.x(), rect.y() + impl->ascent), run);
-            col = end;
         }
     }
     VTermPos cursor;
     vterm_state_get_cursorpos(vterm_obtain_state(impl->term), &cursor);
     int row = int(impl->history.size()) + cursor.row - top;
     if (impl->cursorVisible && row >= 0 && row < impl->rows) {
-        QRect rect(inset + cursor.col * impl->cellWidth, inset + row * impl->cellHeight, impl->cellWidth,
-                   impl->cellHeight);
+        QRectF rect(inset + cursor.col * impl->cellWidth, inset + row * impl->cellHeight, impl->cellWidth,
+                    impl->cellHeight);
         painter.setPen(QColor(theme::accent));
         painter.setBrush(Qt::NoBrush);
         painter.drawRect(rect.adjusted(0, 0, -1, -1));
         if (!impl->preedit.isEmpty()) {
             painter.setFont(font());
-            painter.drawText(QPoint(rect.x(), rect.y() + impl->ascent), impl->preedit);
+            painter.drawText(QPointF(rect.x(), rect.y() + impl->ascent), impl->preedit);
         }
     }
 }
@@ -393,8 +421,10 @@ QVariant TerminalView::inputMethodQuery(Qt::InputMethodQuery query) const {
     if (query == Qt::ImCursorRectangle) {
         VTermPos pos;
         vterm_state_get_cursorpos(vterm_obtain_state(impl->term), &pos);
-        return QRect(inset + pos.col * impl->cellWidth, inset + pos.row * impl->cellHeight, impl->cellWidth,
-                     impl->cellHeight);
+        return QRectF(inset + pos.col * impl->cellWidth,
+                      inset + (int(impl->history.size()) + pos.row - verticalScrollBar()->value()) *
+                                  impl->cellHeight,
+                      impl->cellWidth, impl->cellHeight);
     }
     return QAbstractScrollArea::inputMethodQuery(query);
 }

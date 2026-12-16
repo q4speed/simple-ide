@@ -40,6 +40,8 @@ void Console::ensureGit(const QString &directory) {
         refreshGitLog();
     };
     auto log = new GitLogPanel(root, {}, tabs);
+    log->beforeChange = [this](QString action) { return !beforeGitChange || beforeGitChange(action); };
+    log->repositoryChanged = [this] { refreshLocalChanges(); if (repositoryChanged) repositoryChanged(); };
     log->setObjectName("gitLogPanel");
     log->setProperty("gitPage", "log");
     log->openFile = [this](QString path) {
@@ -63,8 +65,13 @@ void Console::showGit(const QString &root) {
     auto selected = QSettings().value(gitSelectionKey, "changes").toString();
     for (int i = 0; i < tabs->count(); ++i)
         if (tabs->widget(i)->property("gitPage").toString() == selected) {
+            const bool alreadySelected = tabs->currentIndex() == i;
             tabs->setCurrentIndex(i);
             show();
+            if (alreadySelected) {
+                if (auto log = dynamic_cast<GitLogPanel *>(tabs->widget(i))) log->refresh();
+                if (auto local = dynamic_cast<LocalChangesPanel *>(tabs->widget(i))) local->refresh();
+            }
             return;
         }
     showLocalChanges(root);

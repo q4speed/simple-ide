@@ -10,6 +10,7 @@ void splitter(QSplitter *, const QString &id, Defaults defaults, const QString &
 void window(QMainWindow *, const QString &id);
 void header(QHeaderView *, const QString &id, const QString &scope = {}, int initialFillSection = -1);
 bool customized(const QObject *);
+void renamedTreePaths(QObject *binding, const QString &before, const QString &after);
 // Suppress automatic restore/persistence during a temporary layout transition.
 void setSuspended(QWidget *, bool);
 void dock(QDockWidget *, const QString &id);

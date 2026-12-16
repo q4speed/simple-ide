@@ -23,6 +23,7 @@ struct Snapshot {
     }
     bool gitRepository = false;
     QString branch, gitHead;
+    QByteArray gitRefs;
     QSet<QString> staged, gitAdded, untracked;
     QString head;
     QString error;

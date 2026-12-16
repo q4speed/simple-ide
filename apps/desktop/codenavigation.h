@@ -31,6 +31,7 @@ class CodeNavigation final : public QObject {
     explicit CodeNavigation(QWidget *);
     void setProject(QString);
     void attach(Editor *, QString path);
+    void renamed(const QString &before, const QString &after);
     void prepare(Editor *);
     void go(Editor *, bool type = false);
     void back(Editor *current = nullptr);
