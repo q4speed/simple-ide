@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(SimpleIDE VERSION 0.1.85 LANGUAGES C CXX)
+project(SimpleIDE VERSION 0.1.86 LANGUAGES C CXX)
 add_library(ide_review src/review/ChangeTree.cpp)
 target_compile_features(ide_review PUBLIC cxx_std_20)
 target_include_directories(ide_review PUBLIC src)
@@ -132,7 +132,7 @@ target_include_directories(ide_image_preview PUBLIC apps/desktop)
 target_link_libraries(ide_image_preview PUBLIC ide_layout Qt6::Widgets)
 add_library(ide_project_ui
   apps/desktop/codenavigation.cpp apps/desktop/navigationsettings.cpp apps/desktop/runcontroller.cpp apps/desktop/runconfigurationdialog.cpp apps/desktop/projectwindow_construction.cpp apps/desktop/projectwindow_documents.cpp
-  apps/desktop/projectwindow_workspace.cpp apps/desktop/projectwindow_fileoperations.cpp apps/desktop/projectwindow_extensions.cpp apps/desktop/extensionmanager.cpp
+  apps/desktop/projectfiletree.cpp apps/desktop/projectwindow_workspace.cpp apps/desktop/projectwindow_fileoperations.cpp apps/desktop/projectwindow_extensions.cpp apps/desktop/extensionmanager.cpp
   apps/desktop/searchpanel.cpp apps/desktop/debugsession.cpp apps/desktop/console.cpp apps/desktop/console_git.cpp apps/desktop/console_terminal.cpp apps/desktop/terminalshells.cpp apps/desktop/logview.cpp)
 target_compile_features(ide_project_ui PUBLIC cxx_std_20)
 target_link_libraries(ide_project_ui PUBLIC ide_image_preview ide_navigation ide_terminal_ui ide_git_ui ide_projects ide_process ide_extensions ide_documents ide_workspace Qt6::Network)

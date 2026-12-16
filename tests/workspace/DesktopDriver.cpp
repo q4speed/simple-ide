@@ -181,12 +181,12 @@ int main(int argc, char **argv) {
                 editor->code->insert("// colour check");
                 for(QTreeWidgetItemIterator it(w.tree);*it;++it){
                     auto path=(*it)->data(0,Qt::UserRole+1).toString();
-                    if(QStringList{"","src","src/review","src/review/ChangeTree.h"}.contains(path)&&(*it)->foreground(0).color()!=statusColor('M')){app.exit(4);return;}
+                    if(QStringList{"","src","src/review","src/review/ChangeTree.h"}.contains(path)&&(*it)->foreground(0).color()!=theme::gitFileColor('M')){app.exit(4);return;}
                 }
                 if(argc>3)w.grab().save(QString::fromLocal8Bit(argv[3]));
                 editor->code->undo();
                 for(QTreeWidgetItemIterator it(w.tree);*it;++it)
-                    if((*it)->data(0,Qt::UserRole).toString()=="src/review/ChangeTree.h"&&(*it)->foreground(0).color()!=statusColor(' ')){app.exit(5);return;}
+                    if((*it)->data(0,Qt::UserRole).toString()=="src/review/ChangeTree.h"&&(*it)->foreground(0).color()!=theme::gitFileColor(' ')){app.exit(5);return;}
                 app.exit(0);return;
             }
             if(argc>4&&QString::fromLocal8Bit(argv[4])=="tabmenu"){

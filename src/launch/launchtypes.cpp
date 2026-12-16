@@ -27,6 +27,33 @@ Config decode(const QJsonObject &o) {
 QString projectPath(const QString &root, const QString &value) {
     return QDir::cleanPath(QDir::isAbsolutePath(value) ? value : QDir(root).absoluteFilePath(value));
 }
+static bool pathField(const Config &config, const Field &field) {
+    if (config.type == "builtin.python" && field.key == "target")
+        return config.options["targetKind"].toString("script") == "script";
+    return field.kind == "file" || field.kind == "directory";
+}
+
+Config Registry::entryConfig(const QString &root, const Entry &entry) const {
+    Config c;
+    c.id = "entry:" + QString(QCryptographicHash::hash((entry.type + entry.file + entry.id).toUtf8(),
+                                                       QCryptographicHash::Sha256)
+                                  .toHex());
+    c.name = entry.name;
+    c.type = entry.type;
+    c.options = entry.options;
+    for (const auto &field : type(c.type).fields) {
+        if (!pathField(c, field))
+            continue;
+        const auto value = c.options.value(field.key).toString();
+        if (!QDir::isAbsolutePath(value))
+            continue;
+        const auto relative = QDir(root).relativeFilePath(value);
+        if (relative != ".." && !relative.startsWith("../") && !QDir::isAbsolutePath(relative))
+            c.options[field.key] = relative;
+    }
+    return c;
+}
+
 bool Registry::matchesEntry(const QString &root, const Config &saved, const Config &source) const {
     if (saved.type != source.type)
         return false;
@@ -72,9 +99,7 @@ bool Registry::renamePaths(Config &config, const QString &root, const QString &b
     };
     config.cwd = rewrite(config.cwd);
     for (const auto &field : type(config.type).fields) {
-        bool script = config.type == "builtin.python" && field.key == "target" &&
-                      config.options["targetKind"].toString("script") == "script";
-        if (!script && field.kind != "file" && field.kind != "directory")
+        if (!pathField(config, field))
             continue;
         auto value = config.options.value(field.key).toString();
         if ((field.key == "interpreter" || field.key == "adapter") && !value.contains('/') &&

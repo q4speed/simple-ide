@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "projectwindow_p.h"
 #include "extensionmanager.h"
+#include "projectwindow_p.h"
 void ProjectWindow::history(bool file, const QString &explicitPath) {
     auto path = !explicitPath.isNull() ? explicitPath : file ? docs.value(active()).path : QString();
     QDialog dlg(this);
@@ -26,30 +26,28 @@ void ProjectWindow::history(bool file, const QString &explicitPath) {
         }
         more->setEnabled(false);
         auto request = generation;
-        auto w = new QFutureWatcher<QList<Record>>(&dlg);
-        connect(w, &QFutureWatcherBase::finished, &dlg, [&, w, request] {
-            auto rows = w->result();
-            w->deleteLater();
-            if (request != generation)
-                return;
-            for (const auto &r : rows) {
-                auto item =
-                    new QListWidgetItem(QDateTime::fromSecsSinceEpoch(r.time).toString("MM-dd HH:mm:ss") +
-                                            "    " + r.kind + "    " + r.path,
-                                        list);
-                item->setData(Qt::UserRole, r.id);
-                item->setData(Qt::UserRole + 1, r.path);
-                cursor = r.id;
-            }
-            if (!list->count()) {
-                auto item = new QListWidgetItem("暂无记录 · 工作区打开后的文件变化会显示在这里", list);
-                item->setFlags(Qt::NoItemFlags);
-            }
-            more->setVisible(rows.size() == 200);
-            more->setEnabled(true);
-        });
         auto query = scope->isChecked() ? path : QString{};
-        w->setFuture(QtConcurrent::run([owner, query, cursor] { return owner->history(query, cursor); }));
+        tasks::read(
+            &dlg, [owner, query, cursor] { return owner->history(query, cursor); },
+            [&, request](const QList<Record> &rows) {
+                if (request != generation)
+                    return;
+                for (const auto &r : rows) {
+                    auto item =
+                        new QListWidgetItem(QDateTime::fromSecsSinceEpoch(r.time).toString("MM-dd HH:mm:ss") +
+                                                "    " + r.kind + "    " + r.path,
+                                            list);
+                    item->setData(Qt::UserRole, r.id);
+                    item->setData(Qt::UserRole + 1, r.path);
+                    cursor = r.id;
+                }
+                if (!list->count()) {
+                    auto item = new QListWidgetItem("暂无记录 · 工作区打开后的文件变化会显示在这里", list);
+                    item->setFlags(Qt::NoItemFlags);
+                }
+                more->setVisible(rows.size() == 200);
+                more->setEnabled(true);
+            });
     };
     fill(true);
     connect(more, &QPushButton::clicked, &dlg, [&] { fill(false); });
@@ -58,30 +56,28 @@ void ProjectWindow::history(bool file, const QString &explicitPath) {
         if (!item || !item->data(Qt::UserRole).isValid() || !list->isEnabled())
             return;
         list->setEnabled(false);
-        auto w = new QFutureWatcher<HistoryVersion>(&dlg);
         auto path = item->data(Qt::UserRole + 1).toString();
         auto id = item->data(Qt::UserRole).toLongLong();
-        connect(w, &QFutureWatcherBase::finished, &dlg, [&, w, path] {
-            auto r = w->result();
-            w->deleteLater();
-            list->setEnabled(true);
-            if (!r.available) {
-                QMessageBox::information(&dlg, "历史预览", "此版本已过期或没有可预览的正文");
-                return;
-            }
-            auto e = new Editor;
-            e->syntaxDiagnostic = [this, path](QString error) {
-                message("语法着色 · " + path + " · " + error, systemmessages::State::Warning);
-            };
-            e->viewChanged = [this] { updateMode(); };
-            e->load(ws->root + "/" + path, readText(r.after), true);
-            e->setBaseline(readText(r.before));
-            tabs->setCurrentIndex(
-                tabs->addTab(e, projectIcon(path, false), "历史 · " + QFileInfo(path).fileName()));
-            e->applyShortcuts();
-            dlg.accept();
-        });
-        w->setFuture(QtConcurrent::run([owner, id] { return owner->record(id); }));
+        tasks::read(
+            &dlg, [owner, id] { return owner->record(id); },
+            [&, path](const HistoryVersion &r) {
+                list->setEnabled(true);
+                if (!r.available) {
+                    QMessageBox::information(&dlg, "历史预览", "此版本已过期或没有可预览的正文");
+                    return;
+                }
+                auto e = new Editor;
+                e->syntaxDiagnostic = [this, path](QString error) {
+                    message("语法着色 · " + path + " · " + error, systemmessages::State::Warning);
+                };
+                e->viewChanged = [this] { updateMode(); };
+                e->load(ws->root + "/" + path, readText(r.after), true);
+                e->setBaseline(readText(r.before));
+                tabs->setCurrentIndex(
+                    tabs->addTab(e, projectIcon(path, false), "历史 · " + QFileInfo(path).fileName()));
+                e->applyShortcuts();
+                dlg.accept();
+            });
     };
     connect(list, &QListWidget::itemClicked, &dlg, viewRecord);
     connect(list, &QListWidget::itemActivated, &dlg, viewRecord);
@@ -89,11 +85,14 @@ void ProjectWindow::history(bool file, const QString &explicitPath) {
 }
 
 void ProjectWindow::applyExtensions(bool force) {
-    if(codeNavigation)codeNavigation->stop();
+    if (codeNavigation)
+        codeNavigation->stop();
     rebuildExtensions(force);
-    if (runController) runController->refreshProviders();
+    if (runController)
+        runController->refreshProviders();
     for (int i = 0; i < tabs->count(); ++i)
-        if (auto editor = dynamic_cast<Editor *>(tabs->widget(i))) editor->refreshLanguages();
+        if (auto editor = dynamic_cast<Editor *>(tabs->widget(i)))
+            editor->refreshLanguages();
 }
 void ProjectWindow::rebuildExtensions(bool force) {
     auto issues = languages::reload(force);

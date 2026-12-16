@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "imagepreview.h"
 #include "projectwindow_p.h"
 #include "terminalview.h"
-#include "imagepreview.h"
 bool ProjectWindow::confirmProjectClose() {
     if (!canClose())
         return false;
@@ -109,14 +109,13 @@ void ProjectWindow::open(const QString &path) {
     auto owner = ws;
     auto head = snapshot.head;
     const auto revision = pathRevision;
-    auto read =
-        background::read(this, "正在打开文件…", [owner, head, path, abs, deleted] {
-            if (!deleted)
-                return documents::read(abs);
-            bool ok = false;
-            auto bytes = owner->original(head, path, ok);
-            return documents::DiskVersion{false, bytes, ok ? QString{} : QString("无法读取删除前的版本")};
-        });
+    auto read = background::read(this, "正在打开文件…", [owner, head, path, abs, deleted] {
+        if (!deleted)
+            return documents::read(abs);
+        bool ok = false;
+        auto bytes = owner->original(head, path, ok);
+        return documents::DiskVersion{false, bytes, ok ? QString{} : QString("无法读取删除前的版本")};
+    });
     if (!read || ws != owner || revision != pathRevision || (deleted && snapshot.head != head))
         return;
     for (auto e : docs.keys())
@@ -156,7 +155,9 @@ void ProjectWindow::open(const QString &path) {
         message("语法着色 · " + docs.value(e).path + " · " + error, systemmessages::State::Warning);
     };
     e->viewChanged = [this] { updateMode(); };
-    e->runEntry=[this](launches::Entry entry,launches::EntryAction action){runController->entry(entry,action);};
+    e->runEntry = [this](launches::Entry entry, launches::EntryAction action) {
+        runController->entry(entry, action);
+    };
     docs.insert(e, {path, data, !deleted, deleted, decoded.format.bom, decoded.format.crlf, false,
                     decoded.format.utf8});
     e->openLocal = [this](QString abs) {
@@ -165,7 +166,8 @@ void ProjectWindow::open(const QString &path) {
             open(rel);
     };
     e->load(ws->root + "/" + path, decoded.text, deleted || !decoded.format.utf8);
-    if (!deleted && decoded.format.utf8) codeNavigation->attach(e,QDir::cleanPath(abs));
+    if (!deleted && decoded.format.utf8)
+        codeNavigation->attach(e, QDir::cleanPath(abs));
     tabs->setCurrentIndex(tabs->addTab(e, projectIcon(path, false), QFileInfo(path).fileName()));
     e->applyShortcuts();
     tabs->setTabToolTip(tabs->indexOf(e), path);
@@ -189,7 +191,8 @@ void ProjectWindow::open(const QString &path) {
         timer->start();
     });
     connect(timer, &QTimer::timeout, e, [this, e] {
-        if (docs.contains(e) && e->code->isModified() && !storeDraft(draftFile(ws->root, docs[e].path), {docs[e].disk, e->code->text()}))
+        if (docs.contains(e) && e->code->isModified() &&
+            !storeDraft(draftFile(ws->root, docs[e].path), {docs[e].disk, e->code->text()}))
             message("草稿恢复副本写入失败", systemmessages::State::Error);
     });
     if (auto draft = restoreDraft(backup); draft && !deleted && decoded.format.utf8) {
@@ -256,10 +259,13 @@ void ProjectWindow::updateMode() {
         return;
     updateGitActions();
     auto e = active();
-    for(const auto &id:{QString("navigation.definition"),QString("navigation.typeDefinition")})
-        if(auto action=command(id))action->setEnabled(e&&!e->property("navigationPath").toString().isEmpty());
-    if(auto action=command("navigation.back"))action->setEnabled(codeNavigation->canBack());
-    if(auto action=command("navigation.forward"))action->setEnabled(codeNavigation->canForward());
+    for (const auto &id : {QString("navigation.definition"), QString("navigation.typeDefinition")})
+        if (auto action = command(id))
+            action->setEnabled(e && !e->property("navigationPath").toString().isEmpty());
+    if (auto action = command("navigation.back"))
+        action->setEnabled(codeNavigation->canBack());
+    if (auto action = command("navigation.forward"))
+        action->setEnabled(codeNavigation->canForward());
     runController->setCurrentFile(e && docs.contains(e) ? QDir(ws->root).filePath(docs[e].path) : QString{},
                                   e ? e->code->text(0) : QString{});
     markdownActions->setVisible(e && e->isMarkdown());
@@ -274,8 +280,9 @@ void ProjectWindow::updateMode() {
         action->setVisible(usable);
     }
     if (e && !docs.contains(e)) {
-        auto dependency=e->property("navigationPath").toString();
-        mode->setText(dependency.isEmpty()?QString("  最近修改 · 只读"):"  依赖文件 · 只读   /   "+dependency);
+        auto dependency = e->property("navigationPath").toString();
+        mode->setText(dependency.isEmpty() ? QString("  最近修改 · 只读")
+                                           : "  依赖文件 · 只读   /   " + dependency);
         return;
     }
     QString base = e && docs.value(e).compareGit           ? "Git HEAD · " + snapshot.gitHead.left(8)
@@ -341,15 +348,7 @@ bool ProjectWindow::save(Editor *e) {
         d.disk = bytes;
         d.deleted = false;
         d.existed = true;
-        if (snapshot.isIgnored(d.path))
-            pendingSavedColors.remove(d.path);
-        else if (bytes.size() <= 1024 * 1024)
-            pendingSavedColors[d.path] = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
-        else {
-            QFileInfo info(path);
-            pendingSavedColors[d.path] = QByteArray::number(info.lastModified().toMSecsSinceEpoch()) + ":" +
-                                         QByteArray::number(info.size());
-        }
+        fileTree->saved(d.path, bytes);
         e->code->setModified(false);
         refreshTreeColors();
         QFile::remove(draftFile(ws->root, d.path));
@@ -404,7 +403,7 @@ bool ProjectWindow::canRun() {
 }
 
 void ProjectWindow::reloadDocument(Editor *editor, bool baselineChanged) {
-    auto request = ++reloadRequests[editor];
+    auto request = ++docs[editor].reloadRequest;
     auto owner = ws;
     auto path = docs.value(editor).path;
     auto abs = QDir(owner->root).filePath(path);
@@ -412,69 +411,82 @@ void ProjectWindow::reloadDocument(Editor *editor, bool baselineChanged) {
         documents::DiskVersion disk;
         documents::Decoded decoded;
     };
-    auto watch = new QFutureWatcher<Read>(editor);
-    connect(watch, &QFutureWatcherBase::finished, editor,
-            [this, editor, watch, request, owner, path, baselineChanged] {
-                auto result = watch->result();
-                watch->deleteLater();
-                if (ws != owner || !docs.contains(editor) || reloadRequests.value(editor) != request)
-                    return;
-                auto &document = docs[editor];
-                if (!result.disk.error.isEmpty()) {
-                    message(path + " · " + result.disk.error, systemmessages::State::Error);
+    tasks::read(
+        editor,
+        [abs] {
+            auto disk = documents::read(abs);
+            auto decoded = documents::decode(disk.bytes);
+            return Read{std::move(disk), std::move(decoded)};
+        },
+        [this, editor, request, owner, path, baselineChanged](Read result) {
+            if (ws != owner || !docs.contains(editor) || docs[editor].reloadRequest != request)
+                return;
+            auto &document = docs[editor];
+            if (!result.disk.error.isEmpty()) {
+                message(path + " · " + result.disk.error, systemmessages::State::Error);
+                return;
+            }
+            if (!result.disk.exists) {
+                if (!document.deleted) {
+                    document.deleted = true;
+                    if (!editor->code->isModified())
+                        editor->code->setReadOnly(true);
+                    message(path + " 已从磁盘删除");
+                }
+                return;
+            }
+            if (result.disk.bytes != document.disk || document.deleted) {
+                if (editor->code->isModified()) {
+                    message(path + " 外部已修改，保存时可比较");
                     return;
                 }
-                if (!result.disk.exists) {
-                    if (!document.deleted) {
-                        document.deleted = true;
-                        if (!editor->code->isModified())
-                            editor->code->setReadOnly(true);
-                        message(path + " 已从磁盘删除");
-                    }
-                    return;
-                }
-                if (result.disk.bytes != document.disk || document.deleted) {
-                    if (editor->code->isModified()) {
-                        message(path + " 外部已修改，保存时可比较");
-                        return;
-                    }
-                    int line, column;
-                    editor->code->getCursorPosition(&line, &column);
-                    auto first = editor->code->firstVisibleLine();
-                    document.disk = result.disk.bytes;
-                    document.existed = true;
-                    document.deleted = false;
-                    document.bom = result.decoded.format.bom;
-                    document.crlf = result.decoded.format.crlf;
-                    document.encodingSupported = result.decoded.format.utf8;
-                    editor->load(QDir(owner->root).filePath(path), result.decoded.text,
-                                 !document.encodingSupported);
-                    editor->code->setCursorPosition(qMin(line, editor->code->lines() - 1), column);
-                    editor->code->setFirstVisibleLine(first);
-                    baseline(editor);
-                } else if (baselineChanged)
-                    baseline(editor);
-            });
-    watch->setFuture(QtConcurrent::run([abs] {
-        auto disk = documents::read(abs);
-        auto decoded = documents::decode(disk.bytes);
-        return Read{std::move(disk), std::move(decoded)};
-    }));
+                int line, column;
+                editor->code->getCursorPosition(&line, &column);
+                auto first = editor->code->firstVisibleLine();
+                document.disk = result.disk.bytes;
+                document.existed = true;
+                document.deleted = false;
+                document.bom = result.decoded.format.bom;
+                document.crlf = result.decoded.format.crlf;
+                document.encodingSupported = result.decoded.format.utf8;
+                editor->load(QDir(owner->root).filePath(path), result.decoded.text,
+                             !document.encodingSupported);
+                editor->code->setCursorPosition(qMin(line, editor->code->lines() - 1), column);
+                editor->code->setFirstVisibleLine(first);
+                baseline(editor);
+            } else if (baselineChanged)
+                baseline(editor);
+        });
 }
 
 void ProjectWindow::openNavigationTarget(navigation::Location location) {
-    const auto path=QDir::cleanPath(location.path);
-    if(!QFileInfo(path).isFile()){message("跳转目标已不存在："+path);return;}
-    Editor *target=nullptr;
-    for(int i=0;i<tabs->count();++i){auto editor=static_cast<Editor *>(tabs->widget(i));if(editor->property("navigationPath").toString()==path){target=editor;break;}}
-    if(!target){
-        auto relative=QDir(ws->root).relativeFilePath(path);
-        if(!relative.startsWith("../")&&!QDir::isAbsolutePath(relative)){open(relative);if(active()&&active()->property("navigationPath").toString()==path)target=active();}
-        else {
-            if(QFileInfo(path).size()>2*1024*1024){message("项目外部文件超过 2 MiB，暂不打开。");return;}
+    const auto path = QDir::cleanPath(location.path);
+    if (!QFileInfo(path).isFile()) {
+        message("跳转目标已不存在：" + path);
+        return;
+    }
+    Editor *target = nullptr;
+    for (int i = 0; i < tabs->count(); ++i) {
+        auto editor = static_cast<Editor *>(tabs->widget(i));
+        if (editor->property("navigationPath").toString() == path) {
+            target = editor;
+            break;
+        }
+    }
+    if (!target) {
+        auto relative = QDir(ws->root).relativeFilePath(path);
+        if (!relative.startsWith("../") && !QDir::isAbsolutePath(relative)) {
+            open(relative);
+            if (active() && active()->property("navigationPath").toString() == path)
+                target = active();
+        } else {
+            if (QFileInfo(path).size() > 2 * 1024 * 1024) {
+                message("项目外部文件超过 2 MiB，暂不打开。");
+                return;
+            }
             auto owner = ws;
             auto revision = pathRevision;
-            auto read = background::read(this,"正在打开依赖文件…",[path]{return documents::read(path);});
+            auto read = background::read(this, "正在打开依赖文件…", [path] { return documents::read(path); });
             if (!read || owner != ws || revision != pathRevision)
                 return;
             for (int i = 0; i < tabs->count(); ++i)
@@ -483,12 +495,29 @@ void ProjectWindow::openNavigationTarget(navigation::Location location) {
                     return;
                 }
             const auto &disk = *read;
-            if(!disk.error.isEmpty()||disk.bytes.contains('\0')){message(disk.error.isEmpty()?"目标不是可预览的文本文件。":disk.error);return;}
-            auto decoded=documents::decode(disk.bytes);target=new Editor;target->load(path,decoded.text,true);
-            codeNavigation->attach(target,path);int index=tabs->addTab(target,projectIcon(path,false),QFileInfo(path).fileName()+" · 只读");tabs->setTabToolTip(index,path);
+            if (!disk.error.isEmpty() || disk.bytes.contains('\0')) {
+                message(disk.error.isEmpty() ? "目标不是可预览的文本文件。" : disk.error);
+                return;
+            }
+            auto decoded = documents::decode(disk.bytes);
+            target = new Editor;
+            target->load(path, decoded.text, true);
+            codeNavigation->attach(target, path);
+            int index =
+                tabs->addTab(target, projectIcon(path, false), QFileInfo(path).fileName() + " · 只读");
+            tabs->setTabToolTip(index, path);
         }
     }
-    if(!target)return;tabs->setCurrentWidget(target);
-    auto view=target->code;int line=qBound(0,location.line,view->lines()-1);auto text=view->text(line);int pos=view->SendScintilla(QsciScintilla::SCI_POSITIONFROMLINE,line)+text.left(qMax(0,location.column)).toUtf8().size();
-    view->SendScintilla(QsciScintilla::SCI_GOTOPOS,pos);view->ensureLineVisible(line);view->setFocus();updateMode();
+    if (!target)
+        return;
+    tabs->setCurrentWidget(target);
+    auto view = target->code;
+    int line = qBound(0, location.line, view->lines() - 1);
+    auto text = view->text(line);
+    int pos = view->SendScintilla(QsciScintilla::SCI_POSITIONFROMLINE, line) +
+              text.left(qMax(0, location.column)).toUtf8().size();
+    view->SendScintilla(QsciScintilla::SCI_GOTOPOS, pos);
+    view->ensureLineVisible(line);
+    view->setFocus();
+    updateMode();
 }

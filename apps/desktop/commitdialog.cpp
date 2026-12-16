@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "activityicons.h"
 #include "appearance.h"
+#include "asyncresult.h"
 #include "backgroundwait.h"
-#include "gittransaction.h"
 #include "changedfilesview.h"
 #include "changelists.h"
 #include "commitmessage.h"
@@ -11,7 +11,9 @@
 #include "gitactions.h"
 #include "gitconflicts.h"
 #include "gitquery.h"
+#include "gittransaction.h"
 #include "gitui.h"
+#include "latesttask.h"
 #include "layoutstate.h"
 #include "systemmessages.h"
 #include "treeappearance.h"
@@ -151,10 +153,31 @@ class CommitDialog final : public QDialog {
     QToolButton *submit, *refreshButton;
     QWidget *inputs, *optionsPane;
     QTimer debounce;
-    bool updating = false, preparing = false, rebuild = false, refreshing = false, committing = false;
-    bool previewing = false, previewAgain = false;
+    bool updating = false, refreshing = false, committing = false;
     QString shownList;
-    quint64 revision = 0, planRevision = 0, previewRevision = 0;
+    struct PreviewRequest {
+        commitmodel::PlanPtr snapshot;
+        QString path;
+        bool selected;
+    };
+    struct PreviewResult {
+        QString path;
+        commitmodel::Preview value;
+    };
+    LatestTask<QStringList, commitmodel::PlanPtr> preparation{
+        this, QThreadPool::globalInstance(), [directory = root](QStringList paths, processes::Cancellation) {
+            return commitmodel::prepare(directory, std::move(paths), commitmodel::Source::WorkingTree);
+        }};
+    LatestTask<PreviewRequest, PreviewResult> previews{
+        this, QThreadPool::globalInstance(), [](PreviewRequest request, processes::Cancellation canceled) {
+            auto snapshot = request.snapshot;
+            if (!request.selected)
+                snapshot =
+                    commitmodel::prepare(snapshot->root, {request.path}, commitmodel::Source::WorkingTree);
+            if (canceled->load())
+                return PreviewResult{};
+            return PreviewResult{request.path, commitmodel::preview(snapshot, request.path)};
+        }};
     QMap<QString, QSet<QString>> selections;
     QSet<QString> initialized;
     commitmodel::PlanPtr plan;
@@ -167,16 +190,20 @@ class CommitDialog final : public QDialog {
         changelist->setEnabled(!committing && !refreshing);
         optionsPane->setEnabled(!committing && !refreshing);
         submit->setEnabled(classificationError.isEmpty() && lists->error().isEmpty() && !files->loading() &&
-                           !committing && !refreshing && !preparing && plan && planRevision == revision &&
-                           plan->error.isEmpty() && !message->toPlainText().trimmed().isEmpty() &&
+                           !committing && !refreshing && plan && plan->error.isEmpty() &&
+                           !message->toPlainText().trimmed().isEmpty() &&
                            (plan->hasChanges || amend->isChecked() || !plan->operation.isEmpty()));
+    }
+    void invalidatePlan() {
+        debounce.stop();
+        preparation.invalidate();
+        previews.invalidate();
+        plan.reset();
     }
     void schedule() {
         if (updating || committing)
             return;
-        ++revision;
-        ++previewRevision;
-        plan.reset();
+        invalidatePlan();
         comparison->hide();
         previewNotice->setText("正在准备 diff…");
         previewNotice->show();
@@ -214,40 +241,24 @@ class CommitDialog final : public QDialog {
     void prepare() {
         if (committing || refreshing)
             return;
-        if (preparing) {
-            rebuild = true;
-            return;
-        }
-        preparing = true;
-        rebuild = false;
-        enabled();
-        auto request = revision;
         auto paths = selectedPaths();
-        auto selectedMode = commitmodel::Source::WorkingTree;
         status->setText(QString("%1 files · 正在准备 commit 快照…").arg(paths.size()));
-        auto watcher = new QFutureWatcher<commitmodel::PlanPtr>(this);
-        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, request] {
-            auto result = watcher->result();
-            watcher->deleteLater();
-            preparing = false;
-            if (request == revision) {
-                plan = result;
-                planRevision = request;
-                status->setText(plan->error.isEmpty()
-                                    ? QString("%1 files · %2")
-                                          .arg(plan->paths.size())
-                                          .arg(plan->hasChanges ? "有可提交的变更" : "没有内容变化")
-                                    : plan->error);
-                preview();
-            }
-            enabled();
-            if (rebuild || request != revision)
-                debounce.start(0);
-        });
-        watcher->setFuture(QtConcurrent::run(commitmodel::prepare, root, paths, selectedMode));
+        preparation.submit(std::move(paths));
+    }
+    void showPlan(commitmodel::PlanPtr result) {
+        plan = std::move(result);
+        status->setText(plan->error.isEmpty() ? QString("%1 files · %2")
+                                                    .arg(plan->paths.size())
+                                                    .arg(plan->hasChanges ? "有可提交的变更" : "没有内容变化")
+                                              : plan->error);
+        if (plan->error.isEmpty())
+            preview();
+        else
+            previewNotice->setText(plan->error);
+        enabled();
     }
     void preview() {
-        ++previewRevision;
+        previews.invalidate();
         if (!plan || !plan->error.isEmpty())
             return;
         auto path = files->currentPath();
@@ -257,98 +268,76 @@ class CommitDialog final : public QDialog {
             previewNotice->show();
             return;
         }
-        if (previewing) {
-            previewAgain = true;
-            return;
-        }
-        previewing = true;
-        previewAgain = false;
-        auto request = previewRevision;
-        auto snapshot = plan;
-        auto selected = plan->paths.contains(path);
-        auto selectedMode = commitmodel::Source::WorkingTree;
+        const bool selected = plan->paths.contains(path);
         diffTitle->setText("Diff · " + path + (selected ? QString{} : " · 未勾选"));
         comparison->hide();
         previewNotice->setText("正在读取文件版本…");
         previewNotice->show();
-        auto watcher = new QFutureWatcher<commitmodel::Preview>(this);
-        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, request, path] {
-            auto value = watcher->result();
-            watcher->deleteLater();
-            previewing = false;
-            if (request == previewRevision) {
-                if (value.text) {
-                    comparison->load(QDir(root).filePath(path), value.after, true, false);
-                    comparison->setBaseline(value.before);
-                    comparison->applyShortcuts(owner);
-                    comparison->show();
-                    comparison->toggleSideBySide();
-                    previewNotice->hide();
-                } else {
-                    comparison->hide();
-                    previewNotice->setText(value.error.isEmpty() ? value.notice : value.error);
-                    previewNotice->show();
-                }
-            }
-            if (previewAgain || request != previewRevision)
-                preview();
-        });
-        watcher->setFuture(QtConcurrent::run([snapshot, selected, path, selectedMode] {
-            auto value = selected ? snapshot : commitmodel::prepare(snapshot->root, {path}, selectedMode);
-            return commitmodel::preview(value, path);
-        }));
+        previews.submit({plan, path, selected});
+    }
+    void showPreview(const PreviewResult &result) {
+        const auto &value = result.value;
+        if (value.text) {
+            comparison->load(QDir(root).filePath(result.path), value.after, true, false);
+            comparison->setBaseline(value.before);
+            comparison->applyShortcuts(owner);
+            comparison->show();
+            comparison->toggleSideBySide();
+            previewNotice->hide();
+        } else {
+            comparison->hide();
+            previewNotice->setText(value.error.isEmpty() ? value.notice : value.error);
+            previewNotice->show();
+        }
     }
     void refresh() {
         if (committing || refreshing)
             return;
         refreshing = true;
-        ++revision;
-        ++previewRevision;
-        plan.reset();
+        invalidatePlan();
         enabled();
         inputs->setEnabled(false);
         refreshButton->setEnabled(false);
         status->setText("正在读取 git status…");
-        auto watcher = new QFutureWatcher<commitmodel::State>(this);
-        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
-            state = watcher->result();
-            watcher->deleteLater();
-            inputs->setEnabled(true);
-            refreshButton->setEnabled(true);
-            if (!state.error.isEmpty()) {
+        tasks::read(
+            this, [directory = root] { return commitmodel::readState(directory); },
+            [this](commitmodel::State updated) {
+                state = std::move(updated);
+                inputs->setEnabled(true);
+                refreshButton->setEnabled(true);
+                if (!state.error.isEmpty()) {
+                    refreshing = false;
+                    status->setText(state.error);
+                    enabled();
+                    return;
+                }
+                if (state.pending()) {
+                    refreshing = false;
+                    inputs->setEnabled(false);
+                    status->setText("请先完成当前 Git 操作。");
+                    gitui::resolveConflicts(this, state);
+                    reject();
+                    return;
+                }
+                branch->setText("branch · " +
+                                (state.branch.isEmpty() ? "HEAD " + state.head.left(8) : state.branch));
+                QSet<QString> changed;
+                for (const auto &file : state.files)
+                    changed << file.path;
+                classificationError = lists->observe(changed);
                 refreshing = false;
-                status->setText(state.error);
-                enabled();
-                return;
-            }
-            if (state.pending()) {
-                refreshing = false;
-                inputs->setEnabled(false);
-                status->setText("请先完成当前 Git 操作。");
-                gitui::resolveConflicts(this, state);
-                reject();
-                return;
-            }
-            branch->setText("branch · " +
-                            (state.branch.isEmpty() ? "HEAD " + state.head.left(8) : state.branch));
-            QSet<QString> changed;
-            for (const auto &file : state.files)
-                changed << file.path;
-            classificationError = lists->observe(changed);
-            refreshing = false;
-            updateLists();
-            if (!classificationError.isEmpty()) {
-                status->setText(classificationError);
-                enabled();
-                return;
-            }
-            amend->setEnabled(!state.head.isEmpty() && state.operation.isEmpty());
-            if (!amend->isEnabled())
-                amend->setChecked(false);
-            author->setPlaceholderText(amend->isChecked() ? state.lastAuthor : state.author);
-            populate();
-        });
-        watcher->setFuture(QtConcurrent::run(commitmodel::readState, root));
+                updateLists();
+                if (!classificationError.isEmpty()) {
+                    status->setText(classificationError);
+                    enabled();
+                    return;
+                }
+                amend->setEnabled(!state.head.isEmpty() && state.operation.isEmpty());
+                if (!amend->isEnabled())
+                    amend->setChecked(false);
+                author->setPlaceholderText(amend->isChecked() ? state.lastAuthor : state.author);
+                populate();
+            });
     }
     void commit(bool pushAfter) {
         if (!submit->isEnabled() || !plan)
@@ -390,8 +379,8 @@ class CommitDialog final : public QDialog {
             }
             auto text = message->toPlainText();
             commitmodel::Options options{amend->isChecked(), signoff->isChecked(), author->text()};
-            auto [result, executed] = gitui::transaction(this, root, "commit",
-                [checked, text, options](const auto &run) {
+            auto [result, executed] =
+                gitui::transaction(this, root, "commit", [checked, text, options](const auto &run) {
                     return commitmodel::commit(checked, text, options, run);
                 });
             committing = false;
@@ -554,6 +543,8 @@ class CommitDialog final : public QDialog {
         outer->addLayout(footer);
         connect(submit, &QToolButton::clicked, this, [this] { commit(false); });
         connect(push, &QAction::triggered, this, [this] { commit(true); });
+        preparation.completed = [this](commitmodel::PlanPtr result) { showPlan(std::move(result)); };
+        previews.completed = [this](const PreviewResult &result) { showPreview(result); };
         debounce.setSingleShot(true);
         debounce.setInterval(120);
         connect(&debounce, &QTimer::timeout, this, [this] { prepare(); });

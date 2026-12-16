@@ -29,6 +29,8 @@
 | `ide_project_ui` | 项目级装配与交互编排、文件树、搜索、Console、DebugSession。 |
 | `apps/desktop/main.cpp` | 只负责应用初始化和 ProjectHost 装配。开发场景驱动位于 `tests/workspace/DesktopDriver.cpp`，不编入正式程序。 |
 
+项目文件树由 ProjectFileTree 负责节点索引、增量更新、按需加载、改名和展开状态。异步目录读取按持久模型索引验证节点，改名只重试受影响的展开目录。项目窗口提供扫描快照和编辑中的路径。
+
 项目界面实现按 construction、documents、workspace、fileoperations、extensions 五个文件组织；`projectwindow_p.h` 是内部控制器声明，不是插件接口。它持有界面状态并调用服务，不能新增 SQLite 操作、进程轮询或语法解析实现。增加功能优先放入对应模块，而不是继续扩大构造函数。终端入口/标签操作在 `console_terminal.cpp`，`terminalshells.*` 只负责 Shell 检测与选择。`src/terminal` 负责 PTY/ConPTY，`TerminalView` 负责原始键盘与 VT 屏幕；Run/Debug 继续使用日志视图。libvterm 0.3.3 源码固定在 `third_party/libvterm`，MIT 许可证随安装包分发，不依赖安装时下载。会话复用 Supervisor 管理进程组；终端退出会清理同一会话内的前后台作业组。输出驱动刷新，空闲不轮询，停止宽限期与父进程已退出但子组仍活动时才开启监督定时器。Windows ConPTY 分离读写线程，以有界队列向 GUI 交付输出。跨模块公开头使用值、结果和小接口；只在确有替代实现时引入抽象类。
 
 `tools/check-architecture.py` 检查核心目标依赖、禁止核心引用 Widgets / Scintilla，禁止 SQLite API 逃逸及测试开关进入生产入口。修改依赖需要同时更新检查规则并说明理由。
@@ -63,6 +65,7 @@ MarkdownPreview 负责原生 Markdown 解析后的阅读排版，统一参数在
 - ProjectHost 只拥有项目页生命周期、标签、菜单与焦点。每个 ProjectWindow 拥有独立 Workspace、文档、文件树、进程会话和任务取消域。后台页继续运行，降低轮询频率；重启时只创建活动项目。
 - Workspace 的 `scan` 必须串行调用，扫描中保持上次已完成索引；取消不发布半成品。监控合并后扫描，额外紧急刷新最多保留一次。工作线程只捕获数据和共享服务，不能访问 QWidget。
 - 文档原始磁盘字节、编码和比较来源属于项目文档状态；可编辑文本及撤销栈属于 Scintilla。外部重载带请求代数和 Workspace 身份，旧请求不能覆盖新会话；完成时再次检查脏状态。无法解码的文件保持只读，恢复为有效 UTF-8 后才恢复编辑。
+- tasks::read 负责一次性后台读取，接收对象销毁后丢弃回调。扫描串行化、文档请求序号仍由调用方管理。提交快照和 diff 预览各用一个 LatestTask，勾选变化时立即使旧快照失效，写操作仍由 Git 事务处理。
 - LatestTask 调用完成回调前复制 callable，并在回调后通过 QPointer 检查生命周期；回调可以销毁 owner、提交替换任务或取消。
 - Editor 的 diff 使用 LatestTask：每个编辑器最多一个执行任务和一个可替换待办。新请求取消旧任务，结果同时检查版本；失败显示诊断，不伪装成“没有差异”。自定义语法也以修订号提交后台结果，逐行状态可复用。
 - GUI 中的 Git 查询和文件读入交给工作线程。需要返回值的用户操作使用模态等待边界，保持绘制和事件循环响应；后台刷新使用异步回调。提交编排在后台，实际交互进程通过 GUI 执行。
@@ -156,3 +159,7 @@ Workspace 快照以本地 Git 引用摘要检测分支、标签与远程跟踪�
 Git Log 使用 `--date-order` 按提交时间交错各开发线，同时保留子提交先于父提交的约束；避免 `--topo-order` 将主线 Merge 链整段提前，导致旁支延后与大量长期未收拢的图线。图布局仍基于完整的父提交关系，不以隐藏真实分支换取更少图线。
 
 Git Log 按固定引用 OID 快照分页，每批 200 条并使用 offset 读取；批大小有界，历史总条数不设产品上限。列表接近底部才请求下一页，忙碌时合并重复触发；新结果追加条目，旧条目对象、选中和滚动位置保留。刷新后台重新分批读取到已加载深度；切换范围取消旧请求。失败不清空已加载数据，不自动循环重试。
+
+### 语言服务与启动入口的职责
+
+语言包的服务声明由 navigation 统一转换为 Profile。设置页按 serverSettings 提供的字段、提示和存储键生成表单。启动入口交给 launches::Registry::entryConfig 生成配置，项目内脚本使用相对路径，Python 模块名保持原样。入口转换和重命名共用路径字段判断。

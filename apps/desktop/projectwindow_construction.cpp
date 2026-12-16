@@ -276,6 +276,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     auto l = new QVBoxLayout(left);
     l->setContentsMargins(0, 0, 0, 0);
     tree = new ProjectTree;
+    fileTree = new ProjectFileTree(tree);
     tree->setHeaderHidden(true);
     tree->setFrameShape(QFrame::NoFrame);
     tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -408,7 +409,6 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     editorTabs->release = [this](QWidget *page) {
         discarded.remove(static_cast<Editor *>(page));
         docs.remove(static_cast<Editor *>(page));
-        baselineRequests.remove(static_cast<Editor *>(page));
         refreshTreeColors();
     };
     tabs->setTabsClosable(true);
@@ -523,15 +523,6 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
             open(path);
     });
 
-    connect(tree, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem *item) {
-        auto path = item->data(0, Qt::UserRole + 1).toString();
-        if (!item->data(0, Qt::UserRole).isValid()) {
-            if (snapshot.isIgnored(path))
-                populateIgnored(item);
-            else
-                populateTracked(item);
-        }
-    });
     tree->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(tree, &QTreeWidget::customContextMenuRequested, this, [this](QPoint point) {
         auto item = tree->itemAt(point);

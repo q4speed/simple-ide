@@ -226,6 +226,22 @@ int main(int argc, char **argv) {
         check(declared.reload({languagePackage.path()}).isEmpty() &&
                   declared.match("example.nav").languageServer["languageId"].toString() == "fixture",
               "language package can declare optional service");
+        check(languages::registry().reload({languagePackage.path()}).isEmpty(), "register language service");
+        const auto profiles = navigation::serverSettings(root);
+        const auto runtime = navigation::profile("example.nav");
+        check(profiles.last().profile.id == "test.navigation" &&
+                  profiles.last().profile.arguments == runtime.arguments &&
+                  profiles.last().profile.program == runtime.program &&
+                  profiles.last().profile.language == runtime.language,
+              "settings and runtime share language package service metadata");
+        QSet<QString> keys;
+        for (const auto &server : profiles)
+            for (const auto &field : server.fields)
+                keys.insert(field.key);
+        check(keys.contains(navigation::interpreterKey(root)) &&
+                  keys.contains("navigation/servers/javascript/typescriptSdk") &&
+                  keys.contains("navigation/servers/javascript/vuePlugin"), "preserve language option keys");
+        languages::reload();
         auto invalidManifest = languageManifest;
         auto invalidServer = invalidManifest["languageServer"].toObject();
         invalidServer["arguments"] = QJsonArray{42};

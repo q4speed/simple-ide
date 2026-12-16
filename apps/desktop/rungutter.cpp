@@ -102,9 +102,7 @@ struct RunGutter::Impl {
                         });
                         if (entry.debug) {
                             auto debug = menu.addAction("Debug '" + entry.name + "'");
-                            debug->setToolTip(entry.type == "builtin.python"
-                                                  ? "使用所选 Python 解释器和 debugpy 调试整个脚本。"
-                                                  : "使用此启动类型配置的调试适配器。");
+                            debug->setToolTip(entry.debugHelp);
                             QObject::connect(debug, &QAction::triggered, api, [this, entry] {
                                 if (api->activate)
                                     api->activate(entry, launches::EntryAction::Debug);

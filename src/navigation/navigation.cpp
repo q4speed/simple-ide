@@ -16,25 +16,54 @@ QList<Profile> builtinProfiles() {
               {"tsserver", QJsonObject{{"useSyntaxServer", "never"}, {"logVerbosity", "off"}}}},
              {}}};
 }
+static Profile declaredProfile(const languages::Definition &definition) {
+    auto object = definition.languageServer;
+    Profile result{definition.id,
+                   definition.name,
+                   object["languageId"].toString(definition.id),
+                   object["program"].toString(),
+                   {},
+                   object["initializationOptions"].toObject(),
+                   object["settings"].toObject()};
+    for (auto value : object["arguments"].toArray())
+        result.arguments << value.toString();
+    if (result.program.startsWith("./"))
+        result.program = QDir(definition.source).filePath(result.program.mid(2));
+    return result;
+}
+
+QList<ServerSettings> serverSettings(const QString &root) {
+    QList<ServerSettings> result;
+    for (const auto &profile : builtinProfiles()) {
+        ServerSettings server{profile, {}, {}};
+        const auto key = "navigation/servers/" + profile.id + "/";
+        if (profile.id == "cpp")
+            server.help = "C/C++ 的准确性依赖编译配置。优先读取项目或 build 目录中的 "
+                          "compile_commands.json；其他位置可用 --compile-commands-dir 参数指定。";
+        else if (profile.id == "python")
+            server.fields = {{interpreterKey(root), "项目 Python 解释器",
+                              "自动使用项目 .venv；也可填写其他解释器的路径", "pythonInterpreter"}};
+        else if (profile.id == "javascript") {
+            server.fields = {{key + "typescriptSdk", "TypeScript SDK",
+                              "自动查找项目或服务目录中的 typescript/lib", "typescriptSdk"},
+                             {key + "vuePlugin", "Vue 插件", "自动查找 @vue/typescript-plugin", "vuePlugin"}};
+            server.help = "JS、TS 和 Vue 共用服务。路径别名读取 tsconfig.json / jsconfig.json；"
+                          "Vue 需要官方 @vue/typescript-plugin。";
+        }
+        result.append(server);
+    }
+    for (const auto &definition : languages::registry().definitions())
+        if (!definition.languageServer.isEmpty())
+            result.append(ServerSettings{declaredProfile(definition), {}, {}});
+    return result;
+}
+
 Profile profile(QString path) {
     auto definition = languages::registry().match(path);
     if (definition.id.isEmpty())
         return {};
-    if (!definition.languageServer.isEmpty()) {
-        auto object = definition.languageServer;
-        Profile result{definition.id,
-                       definition.name,
-                       object["languageId"].toString(definition.id),
-                       object["program"].toString(),
-                       {},
-                       object["initializationOptions"].toObject(),
-                       object["settings"].toObject()};
-        for (auto value : object["arguments"].toArray())
-            result.arguments << value.toString();
-        if (result.program.startsWith("./"))
-            result.program = QDir(definition.source).filePath(result.program.mid(2));
-        return result;
-    }
+    if (!definition.languageServer.isEmpty())
+        return declaredProfile(definition);
     auto extension = QFileInfo(path).suffix().toLower();
     for (const auto &result : builtinProfiles())
         if (definition.id == result.id || (definition.id == "vue" && result.id == "javascript")) {

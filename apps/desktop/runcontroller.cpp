@@ -225,23 +225,7 @@ void RunController::edit() {
         impl->rememberSelection();
 }
 void RunController::entry(const launches::Entry &entry, launches::EntryAction action) {
-    launches::Config c;
-    c.id = "entry:" + QString(QCryptographicHash::hash((entry.type + entry.file + entry.id).toUtf8(),
-                                                       QCryptographicHash::Sha256)
-                                  .toHex());
-    c.name = entry.name;
-    c.type = entry.type;
-    c.options = entry.options;
-    for (auto field : impl->registry.type(c.type).fields)
-        if (field.kind == "file" || field.kind == "directory") {
-            auto value = c.options[field.key].toString();
-            if (QDir::isAbsolutePath(value)) {
-                auto relative = QDir(impl->root).relativeFilePath(value);
-                if (!relative.startsWith("../"))
-                    c.options[field.key] = relative;
-            }
-        }
-
+    auto c = impl->registry.entryConfig(impl->root, entry);
     const auto source = c;
     const auto preferred = impl->current().id;
     bool existing = false, collision = false;

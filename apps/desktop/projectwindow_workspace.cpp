@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "projectwindow_p.h"
-#include "layoutstate.h"
+
 void ProjectWindow::showProjectContext(const QString &path, const QPoint &position) {
-    if (auto item = treeNode(path))
+    if (auto item = fileTree->node(path))
         tree->setCurrentItem(item);
     {
         QScopedValueRollback<std::optional<QString>> scope(contextPath, path);
@@ -50,12 +50,10 @@ QMenu *ProjectWindow::createProjectMenu(const QString &path) {
     return menu;
 }
 
-QTreeWidgetItem *ProjectWindow::treeNode(const QString &path) const { return treeNodes.value(path); }
-
 bool ProjectWindow::nodeDirectory(const QString &path) const {
     if (path.isEmpty())
         return true;
-    if (auto item = treeNode(path))
+    if (auto item = fileTree->node(path))
         return !item->data(0, Qt::UserRole).isValid();
     return QFileInfo(QDir(ws->root).filePath(path)).isDir();
 }
@@ -142,8 +140,6 @@ void ProjectWindow::openRoot(const QString &requested) {
     }
     docs.clear();
     snapshot = {};
-    pendingSavedColors.clear();
-    baselineRequests.clear();
     branchButton->setText("读取branch…");
     branchButton->setEnabled(false);
     branchMenu->setWorkspace(root);
@@ -152,11 +148,7 @@ void ProjectWindow::openRoot(const QString &requested) {
     projectTitle->setIcon(recentprojects::icon(root));
     projectTitle->setToolTip(root + "\n打开或切换最近项目");
     projectMenu->setCurrentProject(root);
-    delete treeState;
-    treeState = nullptr;
-    treeNodes.clear();
-    tree->clear();
-    treeState = layoutstate::tree(tree, "project.files", root);
+    fileTree->reset(root);
     if (!watcher.directories().isEmpty())
         watcher.removePaths(watcher.directories());
     if (!watcher.files().isEmpty())
@@ -183,70 +175,65 @@ void ProjectWindow::scan(bool urgent) {
     scanning = true;
     auto owner = ws;
     const auto revision = pathRevision;
-    auto watch = new QFutureWatcher<Snapshot>(this);
-    connect(watch, &QFutureWatcherBase::finished, this, [this, watch, owner, revision] {
-        scanning = false;
-        auto next = watch->result();
-        watch->deleteLater();
-        if (owner != ws || revision != pathRevision) {
-            rescanRequested = false;
-            scan();
-            return;
-        }
-        if (next.canceled)
-            return;
-        bool changed = next.paths != snapshot.paths || next.ignored != snapshot.ignored ||
-                       next.directories != snapshot.directories;
-        if (rescanRequested) {
-            rescanRequested = false;
-            QTimer::singleShot(0, this, [this] { scan(); });
-        }
-        bool localGitChanged=snapshot.head!=next.head || snapshot.changes!=next.changes || snapshot.staged!=next.staged || snapshot.untracked!=next.untracked || snapshot.gitAdded!=next.gitAdded;
-        auto oldHead = snapshot.head;
-        auto oldGitHead = snapshot.gitHead;
-        const bool referencesChanged = snapshot.gitRefs != next.gitRefs || snapshot.branch != next.branch;
-        auto previousRevisions = std::move(snapshot.revisions);
-        snapshot = std::move(next);
-        codeNavigation->filesChanged(previousRevisions,snapshot.revisions);
-        if (console->isVisible()) {
-            if(oldGitHead!=snapshot.gitHead || referencesChanged)console->refreshGitLog();
-            else if(localGitChanged)console->refreshLocalChanges();
-        }
-        auto branch = snapshot.branch;
-        if (!branch.isEmpty() && snapshot.gitHead.isEmpty())
-            branch += "（尚无提交）";
-        if (branch.isEmpty() && snapshot.gitRepository)
-            branch = snapshot.gitHead.isEmpty() ? "尚无提交" : "游离 HEAD · " + snapshot.gitHead.left(8);
-        branchButton->setText(snapshot.gitRepository ? branch : "未使用 Git");
-        branchButton->setToolTip(snapshot.gitRepository ? "Git 分支 · " + branch : "当前项目没有 Git 仓库");
-        branchButton->setEnabled(snapshot.gitRepository);
-        updateGitActions();
-        for (auto it = pendingSavedColors.begin(); it != pendingSavedColors.end();)
-            if (snapshot.revisions.value(it.key()) == it.value())
-                it = pendingSavedColors.erase(it);
-            else
-                ++it;
-        if (changed || tree->topLevelItemCount() == 0)
-            drawTree();
-        if (!snapshot.error.isEmpty())
-            message(snapshot.error, systemmessages::State::Error);
-        for (auto e : docs.keys()) {
-            auto &d = docs[e];
-            if (previousRevisions.value(d.path) == snapshot.revisions.value(d.path) &&
-                oldHead == snapshot.head && (!d.compareGit || oldGitHead == snapshot.gitHead))
-                continue;
-            reloadDocument(e, oldHead != snapshot.head || (d.compareGit && oldGitHead != snapshot.gitHead));
-        }
-        refreshTreeColors();
-        updateMode();
-
-    });
     auto token = scanCancellation;
-    watch->setFuture(QtConcurrent::run([owner, token] { return owner->scan(token); }));
+    tasks::read(
+        this, [owner, token] { return owner->scan(token); },
+        [this, owner, revision](Snapshot next) {
+            scanning = false;
+            if (owner != ws || revision != pathRevision) {
+                rescanRequested = false;
+                scan();
+                return;
+            }
+            if (next.canceled)
+                return;
+            if (rescanRequested) {
+                rescanRequested = false;
+                QTimer::singleShot(0, this, [this] { scan(); });
+            }
+            bool localGitChanged = snapshot.head != next.head || snapshot.changes != next.changes ||
+                                   snapshot.staged != next.staged || snapshot.untracked != next.untracked ||
+                                   snapshot.gitAdded != next.gitAdded;
+            auto oldHead = snapshot.head;
+            auto oldGitHead = snapshot.gitHead;
+            const bool referencesChanged = snapshot.gitRefs != next.gitRefs || snapshot.branch != next.branch;
+            auto previousRevisions = std::move(snapshot.revisions);
+            snapshot = std::move(next);
+            codeNavigation->filesChanged(previousRevisions, snapshot.revisions);
+            if (console->isVisible()) {
+                if (oldGitHead != snapshot.gitHead || referencesChanged)
+                    console->refreshGitLog();
+                else if (localGitChanged)
+                    console->refreshLocalChanges();
+            }
+            auto branch = snapshot.branch;
+            if (!branch.isEmpty() && snapshot.gitHead.isEmpty())
+                branch += "（尚无提交）";
+            if (branch.isEmpty() && snapshot.gitRepository)
+                branch = snapshot.gitHead.isEmpty() ? "尚无提交" : "游离 HEAD · " + snapshot.gitHead.left(8);
+            branchButton->setText(snapshot.gitRepository ? branch : "未使用 Git");
+            branchButton->setToolTip(snapshot.gitRepository ? "Git 分支 · " + branch
+                                                            : "当前项目没有 Git 仓库");
+            branchButton->setEnabled(snapshot.gitRepository);
+            updateGitActions();
+            fileTree->apply(snapshot);
+            if (!snapshot.error.isEmpty())
+                message(snapshot.error, systemmessages::State::Error);
+            for (auto e : docs.keys()) {
+                auto &d = docs[e];
+                if (previousRevisions.value(d.path) == snapshot.revisions.value(d.path) &&
+                    oldHead == snapshot.head && (!d.compareGit || oldGitHead == snapshot.gitHead))
+                    continue;
+                reloadDocument(e,
+                               oldHead != snapshot.head || (d.compareGit && oldGitHead != snapshot.gitHead));
+            }
+            refreshTreeColors();
+            updateMode();
+        });
 }
 
 void ProjectWindow::baseline(Editor *e) {
-    const auto request = ++baselineRequests[e];
+    const auto request = ++docs[e].baselineRequest;
     auto d = docs.value(e);
     auto head = d.compareGit ? snapshot.gitHead : snapshot.head;
     if (d.compareGit && snapshot.gitRepository && head.isEmpty()) {
@@ -262,168 +249,23 @@ void ProjectWindow::baseline(Editor *e) {
         e->setBaseline({});
         return;
     }
-    auto w = new QFutureWatcher<std::optional<QByteArray>>(e);
-    connect(w, &QFutureWatcherBase::finished, e, [this, w, e, head, owner, request] {
-        auto data = w->result();
-        w->deleteLater();
-        if (ws == owner && baselineRequests.value(e) == request) {
-            if (data)
-                e->setBaseline(readText(*data));
-            else {
-                e->clearBaseline();
-                message("无法读取该基线版本");
-            }
-        }
-    });
-    w->setFuture(QtConcurrent::run([owner, head, d] {
-        bool ok;
-        auto bytes = owner->original(head, d.path, ok);
-        return ok ? std::optional(bytes) : std::nullopt;
-    }));
-}
-
-void ProjectWindow::populateIgnored(QTreeWidgetItem *item) {
-    if (item->data(0, Qt::UserRole + 3).toBool())
-        return;
-    item->setData(0, Qt::UserRole + 3, true);
-    auto path = item->data(0, Qt::UserRole + 1).toString();
-    auto owner = ws;
-    auto generation = treeGeneration;
-    auto watcher = new QFutureWatcher<QFileInfoList>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, path, owner, generation] {
-        auto children = watcher->result();
-        watcher->deleteLater();
-        if (owner != ws || generation != treeGeneration)
-            return;
-        QTreeWidgetItem *target = nullptr;
-        for (QTreeWidgetItemIterator it(tree); *it; ++it)
-            if ((*it)->data(0, Qt::UserRole + 1).toString() == path) {
-                target = *it;
-                break;
-            }
-        if (!target)
-            return;
-        for (const auto &child : children) {
-            auto relative = path + "/" + child.fileName();
-            bool directory = child.isDir() && !child.isSymLink();
-            auto node = new ProjectTreeItem(target, {child.fileName()});
-            node->setIcon(0, projectIcon(child.fileName(), directory));
-            node->setData(0, Qt::UserRole + 1, relative);
-            treeNodes.insert(relative, node);
-            node->setData(0, ProjectTreeItem::GitIgnoredRole, true);
-            node->setForeground(0, QColor(theme::gitIgnored));
-            node->setToolTip(0, "Git 已忽略 · " + relative);
-            if (directory)
-                node->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
-            else
-                node->setData(0, Qt::UserRole, relative);
-        }
-        target->sortChildren(0, Qt::AscendingOrder);
-        if (children.isEmpty())
-            target->setChildIndicatorPolicy(QTreeWidgetItem::DontShowIndicatorWhenChildless);
-    });
-    watcher->setFuture(QtConcurrent::run([owner, path] {
-        auto abs = QDir(owner->root).filePath(path);
-        if (QFileInfo(abs).isSymLink())
-            return QFileInfoList{};
-        return QDir(abs).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden,
-                                       QDir::DirsFirst | QDir::Name);
-    }));
-}
-
-void ProjectWindow::populateTracked(QTreeWidgetItem *item) {
-    if (item->data(0, Qt::UserRole + 5).toBool())
-        return;
-    item->setData(0, Qt::UserRole + 5, true);
-    auto parent = item->data(0, Qt::UserRole + 1).toString();
-    for (const auto &path : snapshot.children.value(parent)) {
-        if (treeNodes.contains(path))
-            continue;
-        auto child = new ProjectTreeItem(item, {QFileInfo(path).fileName()});
-        bool directory = snapshot.directories.contains(path);
-        child->setData(0, Qt::UserRole + 1, path);
-        child->setData(0, ProjectTreeItem::GitIgnoredRole, snapshot.isIgnored(path));
-        child->setIcon(0, projectIcon(path, directory));
-        treeNodes.insert(path, child);
-        if (directory)
-            child->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
-        else
-            child->setData(0, Qt::UserRole, path);
-        child->setForeground(0, snapshot.isIgnored(path)
-                                    ? QColor(theme::gitIgnored)
-                                    : statusColor(directory ? snapshot.directoryChanges.value(path, ' ')
-                                                            : (snapshot.untracked.contains(path)
-                                                                   ? '?'
-                                                                   : snapshot.changes.value(path, ' '))));
-    }
-    item->sortChildren(0, Qt::AscendingOrder);
-}
-
-void ProjectWindow::drawTree() {
-    if (tree->topLevelItemCount()) {
-        // Keep existing item identities, selection and viewport when a handful of files changes.
-        auto remove = [&](auto &&self, QTreeWidgetItem *item) -> void {
-            for (int n = 0; n < item->childCount(); ++n)
-                self(self, item->child(n));
-            treeNodes.remove(item->data(0, Qt::UserRole + 1).toString());
-        };
-        auto reconcile = [&](auto &&self, QTreeWidgetItem *parent) -> void {
-            auto folder = parent->data(0, Qt::UserRole + 1).toString();
-            if (snapshot.isIgnored(folder) || !parent->data(0, Qt::UserRole + 5).toBool())
-                return;
-            auto paths = snapshot.children.value(folder);
-            QSet<QString> desired(paths.begin(), paths.end());
-            bool changed = false;
-            for (int n = parent->childCount() - 1; n >= 0; --n) {
-                auto child = parent->child(n);
-                auto path = child->data(0, Qt::UserRole + 1).toString();
-                bool wasDirectory = !child->data(0, Qt::UserRole).isValid();
-                if (!desired.contains(path) || wasDirectory != snapshot.directories.contains(path) ||
-                    child->data(0, ProjectTreeItem::GitIgnoredRole).toBool() != snapshot.isIgnored(path)) {
-                    remove(remove, child);
-                    delete child;
-                    changed = true;
+    tasks::read(
+        e,
+        [owner, head, d] {
+            bool ok;
+            auto bytes = owner->original(head, d.path, ok);
+            return ok ? std::optional(bytes) : std::nullopt;
+        },
+        [this, e, owner, request](std::optional<QByteArray> data) {
+            if (ws == owner && docs.contains(e) && docs[e].baselineRequest == request) {
+                if (data)
+                    e->setBaseline(readText(*data));
+                else {
+                    e->clearBaseline();
+                    message("无法读取该基线版本");
                 }
             }
-            for (const auto &path : paths)
-                if (!treeNodes.contains(path)) {
-                    changed = true;
-                    break;
-                }
-            if (changed) {
-                parent->setData(0, Qt::UserRole + 5, false);
-                populateTracked(parent);
-            }
-            for (int n = 0; n < parent->childCount(); ++n) {
-                auto child = parent->child(n);
-                if (!child->data(0, Qt::UserRole).isValid())
-                    self(self, child);
-            }
-        };
-        tree->setUpdatesEnabled(false);
-        reconcile(reconcile, tree->topLevelItem(0));
-        refreshTreeColors();
-        tree->setUpdatesEnabled(true);
-        return;
-    }
-    ++treeGeneration;
-    tree->setUpdatesEnabled(false);
-    treeNodes.clear();
-    tree->clear();
-    auto name = QFileInfo(ws->root).fileName();
-    if (name.isEmpty())
-        name = QDir::toNativeSeparators(ws->root);
-    auto project = new ProjectTreeItem(tree, {name});
-    project->setData(0, Qt::UserRole + 1, QString{});
-    treeNodes.insert(QString{}, project);
-    project->setIcon(0, projectIcon(name, true));
-    project->setToolTip(0, QDir::toNativeSeparators(ws->root));
-    auto font = project->font(0);
-    font.setWeight(QFont::DemiBold);
-    project->setFont(0, font);
-    populateTracked(project);
-    refreshTreeColors();
-    tree->setUpdatesEnabled(true);
+        });
 }
 
 void ProjectWindow::refreshTreeColors() {
@@ -431,38 +273,5 @@ void ProjectWindow::refreshTreeColors() {
     for (auto e : docs.keys())
         if (e->code->isModified())
             dirty.insert(docs[e].path);
-    for (auto it = pendingSavedColors.cbegin(); it != pendingSavedColors.cend(); ++it)
-        dirty.insert(it.key());
-    auto status = [&](const QString &path) {
-        char c = (snapshot.untracked.contains(path) ? '?' : snapshot.changes.value(path, ' '));
-        return dirty.contains(path) && c != 'A' && c != '?' && c != 'D' ? 'M' : c;
-    };
-    QSet<QString> dirtyDirectories;
-    for (auto path : dirty) {
-        while (!path.isEmpty()) {
-            auto slash = path.lastIndexOf('/');
-            path = slash < 0 ? QString{} : path.left(slash);
-            dirtyDirectories.insert(path);
-        }
-    }
-    for (QTreeWidgetItemIterator it(tree); *it; ++it) {
-        auto item = *it;
-        auto path = item->data(0, Qt::UserRole + 1).toString();
-        if (snapshot.isIgnored(path)) {
-            item->setForeground(0, QColor(theme::gitIgnored));
-            item->setToolTip(0, "Git 已忽略 · " + path);
-            continue;
-        }
-        char c = ' ';
-        if (item->data(0, Qt::UserRole).isValid())
-            c = status(path);
-        else {
-            c = snapshot.directoryChanges.value(path, ' ');
-            if (dirtyDirectories.contains(path) && c != '?' && c != 'A')
-                c = 'M';
-            if (path.isEmpty() && c != ' ')
-                c = 'M';
-        }
-        item->setForeground(0, statusColor(c));
-    }
+    fileTree->refreshColors(std::move(dirty));
 }

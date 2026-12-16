@@ -36,6 +36,7 @@ struct Entry {
     int start = 0, end = 0, line = 0;
     QJsonObject options;
     bool debug = false;
+    QString debugHelp = "使用此启动类型配置的调试适配器。";
 };
 struct Discovery {
     QList<Entry> entries;
@@ -59,6 +60,7 @@ class Registry {
     QStringList choices(const Config &, const QString &root, const QString &key, QString &error,
                         processes::Cancellation = {}) const;
     Discovery discover(const QString &file, const QString &text, processes::Cancellation = {}) const;
+    Config entryConfig(const QString &root, const Entry &entry) const;
     bool matchesEntry(const QString &root, const Config &saved, const Config &entry) const;
     bool renamePaths(Config &, const QString &root, const QString &before, const QString &after) const;
     Plan resolve(const QString &root, const Config &, bool debug, processes::Cancellation = {}) const;

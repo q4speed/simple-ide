@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "latesttask.h"
+#include "asyncresult.h"
 #include <stdexcept>
 namespace {
 void check(bool ok, const char *why) {
@@ -21,6 +22,15 @@ int main(int argc, char **argv) {
     QThreadPool pool;
     pool.setMaxThreadCount(2);
     try {
+        bool stale = false, delivered = false;
+        auto readOwner = new QObject;
+        tasks::read(readOwner, [] { return 1; }, [&](int) { stale = true; });
+        delete readOwner;
+        tasks::read(
+            &app, [] { return 42; },
+            [&](int value) { delivered = value == 42 && QThread::currentThread() == app.thread(); });
+        QThreadPool::globalInstance()->waitForDone();
+        check(await([&] { return delivered; }) && !stale, "deliver only to live owner on its thread");
         std::atomic_int active{0}, peak{0}, executed{0};
         QList<int> values;
         LatestTask<int, int> task(&app, &pool, [&](int n, auto cancel) {

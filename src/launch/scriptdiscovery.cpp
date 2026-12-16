@@ -152,7 +152,8 @@ Config currentFileConfig(const QString &file, const QString &firstLine) {
         return {};
     Config config;
     config.name = QFileInfo(file).fileName();
-    config.id = "current-file:" + QString(QCryptographicHash::hash(file.toUtf8(), QCryptographicHash::Sha256).toHex());
+    config.id = "current-file:" +
+                QString(QCryptographicHash::hash(file.toUtf8(), QCryptographicHash::Sha256).toHex());
     config.type = scriptHeader(file, firstLine).type;
     if (config.type == "builtin.python")
         config.options = {{"interpreter", "auto"}, {"targetKind", "script"}, {"target", file}};
@@ -203,8 +204,10 @@ Discovery scriptEntries(const QString &file, const QString &text, processes::Can
     if (cancel && cancel->load())
         return {};
     const auto options = currentFileConfig(file, text).options;
-    result.entries.append({"file", QFileInfo(file).fileName(), header.type, file, start, end,
-                           int(text.left(start).count('\n')), options, header.type == "builtin.python"});
+    result.entries.append(
+        {"file", QFileInfo(file).fileName(), header.type, file, start, end, int(text.left(start).count('\n')),
+         options, header.type == "builtin.python",
+         header.type == "builtin.python" ? "使用所选 Python 解释器和 debugpy 调试整个脚本。" : ""});
     return result;
 }
 } // namespace launches

@@ -49,6 +49,15 @@ int main(int argc, char **argv) {
         auto entries = registry.discover(file, python).entries;
         check(entries.size() == 1 && entries[0].line == 8 && entries[0].debug,
               "Python guard ignores comments strings and nested functions");
+        const auto local = registry.entryConfig(root.path(), entries.first());
+        check(local.options["target"] == "server.py" && local.id.startsWith("entry:") &&
+                  registry.matchesEntry(root.path(), local, config(entries.first())),
+              "project script is portable and matches its absolute entry");
+        auto module = entries.first();
+        module.options["targetKind"] = "module";
+        module.options["target"] = "wiki_star.server";
+        check(registry.entryConfig(root.path(), module).options["target"] == "wiki_star.server",
+              "Python module is not a path");
         check(python.mid(entries[0].start, entries[0].end - entries[0].start).startsWith("if ("),
               "guard has precise UTF-16 source location");
         check(registry.discover(file, "print('hello')\n").entries[0].line == 0,

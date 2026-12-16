@@ -23,17 +23,17 @@
 #include "systemmessages.h"
 #include "treeappearance.h"
 #include "workspace.h"
-#include <QtConcurrent>
+#include "asyncresult.h"
+#include "projectfiletree.h"
 
 inline QString readText(const QByteArray &data) { return QString::fromUtf8(data).replace("\r\n", "\n"); }
-inline QColor statusColor(char c) { return theme::gitFileColor(c); }
 
 struct Document {
     QString path;
     QByteArray disk;
     bool existed = true, deleted = false, bom = false, crlf = false, compareGit = false,
          encodingSupported = true;
-    quint64 revision = 0;
+    quint64 revision = 0, baselineRequest = 0, reloadRequest = 0;
 };
 
 class ProjectWindow : public QMainWindow {
@@ -77,7 +77,6 @@ class ProjectWindow : public QMainWindow {
     bool canClose();
     bool canRun();
 
-    QTreeWidgetItem *treeNode(const QString &path) const;
     bool nodeDirectory(const QString &path) const;
     QString nodeFolder(const QString &path) const;
     QString gitTarget() const;
@@ -86,12 +85,8 @@ class ProjectWindow : public QMainWindow {
     void openRoot(const QString &requested);
     void scan(bool urgent = false);
     void baseline(Editor *e);
-    void populateIgnored(QTreeWidgetItem *item);
-    void populateTracked(QTreeWidgetItem *item);
-    void drawTree();
     void refreshTreeColors();
     void renameOpenDocuments(const QString &, const QString &);
-    void renameTreeItems(const QString &, const QString &);
     void history(bool file, const QString &explicitPath = QString());
     void rebuildExtensions(bool force = false);
     void applyExtensions(bool force = false);
@@ -101,10 +96,10 @@ class ProjectWindow : public QMainWindow {
     QFileSystemWatcher watcher;
     QTimer wake, poll;
     bool scanning = false, rescanRequested = false;
-    quint64 treeGeneration = 0, pathRevision = 0;
+    ProjectFileTree *fileTree;
+    quint64 pathRevision = 0;
     std::shared_ptr<std::atomic_bool> scanCancellation = std::make_shared<std::atomic_bool>(false);
     Snapshot snapshot;
-    QHash<QString, QByteArray> pendingSavedColors;
     std::shared_ptr<Workspace> ws;
     QHash<Editor *, Document> docs;
     QLabel *mode;
@@ -120,8 +115,5 @@ class ProjectWindow : public QMainWindow {
     QList<QAction *> reviewActions, repoActions;
     std::optional<QString> contextPath;
     bool treeTargetPreferred = false;
-    QHash<QString, QTreeWidgetItem *> treeNodes;
-    QObject *treeState = nullptr;
-    QHash<Editor *, quint64> baselineRequests, reloadRequests;
     QString lastFind;
 };

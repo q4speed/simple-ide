@@ -8,6 +8,15 @@ struct Profile {
     QJsonObject initialization, settings;
 };
 QList<Profile> builtinProfiles();
+struct ServerField {
+    QString key, label, placeholder, name;
+};
+struct ServerSettings {
+    Profile profile;
+    QList<ServerField> fields;
+    QString help;
+};
+QList<ServerSettings> serverSettings(const QString &root);
 QString interpreterKey(const QString &root);
 Profile profile(QString path);
 Server server(const Profile &, const QString &root);

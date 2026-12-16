@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "changelists.h"
-#include "layoutstate.h"
 #include "projectwindow_p.h"
 
 void ProjectWindow::renameProjectPath(const QString &path) {
@@ -87,10 +86,8 @@ void ProjectWindow::renameProjectPath(const QString &path) {
         }
     }
     ++pathRevision;
-    ++treeGeneration;
     runController->renamed(source.absoluteFilePath(), QDir(owner->root).filePath(result.path));
     codeNavigation->renamed(source.absoluteFilePath(), QDir(owner->root).filePath(result.path));
-    layoutstate::renamedTreePaths(treeState, path, result.path);
     renameOpenDocuments(path, result.path);
     for (const auto &watched : watcher.files() + watcher.directories()) {
         const auto next = documents::renamedPath(watched, source.absoluteFilePath(),
@@ -100,7 +97,7 @@ void ProjectWindow::renameProjectPath(const QString &path) {
             watcher.addPath(next);
         }
     }
-    renameTreeItems(path, result.path);
+    fileTree->renameTreeItems(path, result.path);
     if (contextPath)
         *contextPath = result.path;
     if (snapshot.gitRepository) {
@@ -130,8 +127,8 @@ void ProjectWindow::renameOpenDocuments(const QString &path, const QString &dest
         auto editor = it.key();
         const auto oldPath = it->path;
         it->path = documents::renamedPath(oldPath, path, destination);
-        ++reloadRequests[editor];
-        ++baselineRequests[editor];
+        ++it->reloadRequest;
+        ++it->baselineRequest;
         editor->clearBaseline();
         editor->setFilePath(QDir(ws->root).filePath(it->path));
         const int index = tabs->indexOf(editor);
@@ -147,25 +144,4 @@ void ProjectWindow::renameOpenDocuments(const QString &path, const QString &dest
                     systemmessages::State::Error);
         baseline(editor);
     }
-}
-
-void ProjectWindow::renameTreeItems(const QString &path, const QString &destination) {
-    QHash<QString, QByteArray> colors;
-    for (auto it = pendingSavedColors.cbegin(); it != pendingSavedColors.cend(); ++it)
-        colors.insert(documents::renamedPath(it.key(), path, destination), it.value());
-    pendingSavedColors = std::move(colors);
-    QHash<QString, QTreeWidgetItem *> nodes;
-    for (auto it = treeNodes.cbegin(); it != treeNodes.cend(); ++it) {
-        const auto next = documents::renamedPath(it.key(), path, destination);
-        auto item = it.value();
-        if (next != it.key()) {
-            item->setData(0, Qt::UserRole + 1, next);
-            if (item->data(0, Qt::UserRole).isValid())
-                item->setData(0, Qt::UserRole, next);
-            item->setText(0, QFileInfo(next).fileName());
-            item->setToolTip(0, QDir(ws->root).filePath(next));
-        }
-        nodes.insert(next, item);
-    }
-    treeNodes = std::move(nodes);
 }

@@ -53,6 +53,26 @@ int main(int argc, char **argv) {
             check(!node(w, "tests")->isExpanded(), "cold process preserves closed directory");
             return 0;
         }
+        {
+            QTemporaryDir fixture;
+            write(fixture.path(), "old/a.txt");
+            write(fixture.path(), "other/b.txt");
+            QTreeWidget view;
+            ProjectFileTree tree(&view);
+            tree.reset(fixture.path());
+            Snapshot state;
+            state.directories = state.ignored = {"old", "other"};
+            state.children[""] = {"old", "other"};
+            tree.apply(state);
+            tree.node("")->setExpanded(true);
+            tree.node("old")->setExpanded(true);
+            tree.node("other")->setExpanded(true);
+            check(QDir(fixture.path()).rename("old", "new"), "rename during ignored folder read");
+            tree.renameTreeItems("old", "new");
+            check(await([&] { return tree.node("new/a.txt") && tree.node("other/b.txt"); }),
+                  "renamed folder retries while independent folder still loads");
+            check(!tree.node("old/a.txt"), "stale paths never enter tree");
+        }
         for (const auto &root : {a.path(), b.path()}) {
             write(root, "src/nested/a.cpp");
             write(root, "tests/b.cpp");
