@@ -1,6 +1,6 @@
 # Simple IDE 交付与构建
 
-当前开发版本：**0.1.80**。这是持续自用验证的桌面应用；实现边界见 [技术架构](ARCHITECTURE.md)，产品行为见 [概要设计](DESIGN.md)。最新版本号以 CMakeLists.txt 为准。
+当前开发版本：**0.1.81**。这是持续自用验证的桌面应用；实现边界见 [技术架构](ARCHITECTURE.md)，产品行为见 [概要设计](DESIGN.md)。最新版本号以 CMakeLists.txt 为准。
 
 ## 当前状态
 
@@ -136,3 +136,5 @@ IDE_BENCHMARK=1 ./tools/check.sh
 0.1.80 Git Log 提供分支提交图、HEAD 标记、基于本地远程跟踪信息的未 Push 标记；右键支持 Copy Revision、New Branch、Undo Commit、Revert Commit，以及冲突后的 revert --continue / --abort。Undo 仅作用于当前未发布 HEAD，采用引用事务保护并保留工作区和 index。
 
 Git Log 同时监测分支和远程跟踪引用变化；Push/Fetch 即使不改变 HEAD，也会自动刷新发布标记。隐藏后重新打开 Git 视图会重新读取状态。
+
+0.1.81 为 Git 历史操作、常用菜单与命令补齐悬停说明。菜单统一启用 tooltip，共享命令说明，保留操作禁用原因与已有路径提示。

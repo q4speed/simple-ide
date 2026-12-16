@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "gitui.h"
+#include "menuhelp.h"
 #include "appearance.h"
 #include "gitquery.h"
 #include "processsupervisor.h"
@@ -113,6 +114,7 @@ gitprocess::Result gitui::runOperation(QWidget* parent,const QString& root,const
     return operation(parent,root,title,args,overrides,input);
 }
 void gitui::applyStyle(QApplication &app) {
+    menuhelp::install(app);
     app.setStyle(new WorkbenchStyle);
     app.setPalette(theme::palette());
     app.setStyleSheet(theme::stylesheet());

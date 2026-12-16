@@ -113,6 +113,7 @@ struct LocalChangesPanel::Impl {
             auto move = menu.addMenu("Move to Changelist");
             for (const auto &list : store->lists()) {
                 auto action = move->addAction(list.name);
+                action->setToolTip("将选中文件移到分类“" + list.name + "”；不修改文件或暂存区");
                 bool movable = false;
                 for (const auto &path : paths)
                     movable |= store->owner(path) != list.id;

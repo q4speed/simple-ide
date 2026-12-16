@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <QtWidgets>
+#include "menuhelp.h"
 #include <algorithm>
 
 namespace shortcuts {
@@ -21,6 +22,7 @@ inline QList<QKeySequence> parse(const QVariant& value) {
 inline void bind(QAction* action,const QString& id,const QString& group) {
     action->setProperty("commandId",id);
     action->setProperty("commandGroup",group);
+    menuhelp::apply(action);
     action->setProperty("defaultShortcuts",serialize(action->shortcuts()));
     auto stored=QSettings().value("shortcuts/"+id,action->property("defaultShortcuts"));
     action->setShortcuts(parse(stored));

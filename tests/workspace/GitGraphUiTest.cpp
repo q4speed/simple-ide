@@ -2,6 +2,7 @@
 #include "../support/Modal.h"
 #include "changedfilesview.h"
 #include "gitlogactions.h"
+#include "shortcuts.h"
 #include "gitlogpanel.h"
 #include "gitui.h"
 #include "projectwindow_p.h"
@@ -40,6 +41,20 @@ int main(int argc, char **argv) {
     qputenv("GIT_CONFIG_NOSYSTEM", "1");
     gitui::applyStyle(app);
     try {
+        QMenu hints;
+        auto pullHint = hints.addAction("pull");
+        shortcuts::bind(pullHint, "pull", "Git");
+        auto explicitHint = hints.addAction("Delete…");
+        explicitHint->setToolTip("请先切换到其他分支");
+        hints.popup(QPoint(100, 100));
+        QTest::qWait(20);
+        check(hints.toolTipsVisible() && pullHint->toolTip().contains("upstream"),
+              "shared menu help enables popup tips and describes bound commands");
+        auto dynamicHint = hints.addAction("Revert Commit…");
+        check(dynamicHint->toolTip().contains("反向提交") && dynamicHint->toolTip().contains("原提交记录保留"),
+              "dynamically inserted menu action gets explanatory help");
+        check(explicitHint->toolTip() == "请先切换到其他分支", "disabled reason is preserved");
+        hints.close();
         git(root.path(), {"init", "-b", "main"});
         git(root.path(), {"config", "user.name", "Fixture"});
         git(root.path(), {"config", "user.email", "fixture@example.invalid"});
@@ -98,6 +113,10 @@ int main(int argc, char **argv) {
                 changed = true;
                 panel.refresh();
             }));
+        for (auto action : menu->actions())
+            if (!action->isSeparator())
+                check(!action->toolTip().isEmpty() && action->toolTip() != action->text(),
+                      "each Git history action has meaningful explanation");
         menu->findChild<QAction *>("gitLogCopyRevision")->trigger();
         check(QApplication::clipboard()->text() == head, "copy full revision");
         auto undo = menu->findChild<QAction *>("gitLogUndoCommit");

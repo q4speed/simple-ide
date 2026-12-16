@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "gitlogactions.h"
+#include "menuhelp.h"
 #include "backgroundwait.h"
 #include "gitactions.h"
 #include "gitquery.h"
@@ -125,7 +126,7 @@ QMenu *gitlogui::contextMenu(QWidget *parent, const QString &root, const gitlog:
     const bool canUndo = !reverting && commit.oid == head && !commit.parents.isEmpty() &&
                          commit.publication == gitlog::Publication::LocalOnly;
     undo->setEnabled(canUndo);
-    undo->setToolTip(canUndo ? "撤销当前顶端提交，保留工作区与暂存内容"
+    undo->setToolTip(canUndo ? "撤销当前未 Push 的顶端提交，保留文件和暂存内容，可修改后重新提交"
                              : "仅支持当前 HEAD、具有父提交且未在已知远程分支中的提交");
     QObject::connect(undo, &QAction::triggered, menu, [=] {
         execute(parent, root, commit.oid, historyactions::Action::Undo, beforeChange, changed);
@@ -171,5 +172,6 @@ QMenu *gitlogui::contextMenu(QWidget *parent, const QString &root, const gitlog:
         if (changed)
             changed();
     });
+    menuhelp::prepare(menu);
     return menu;
 }
