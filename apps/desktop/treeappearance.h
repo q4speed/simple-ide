@@ -80,6 +80,26 @@ inline QIcon projectIcon(const QString &name, bool folder) {
 
 // Keep root actions anchored to the visible viewport edge, independent of column width.
 class ProjectTree final : public QTreeWidget {
+public:
+    std::function<void(const QString &)> deleteRequested;
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override {
+        if ((event->key() == Qt::Key_Backspace || event->key() == Qt::Key_Delete) &&
+            event->modifiers() == Qt::NoModifier) {
+            event->accept();
+            auto item = currentItem();
+            if (!event->isAutoRepeat() && item && item->isSelected() && deleteRequested) {
+                const auto path = item->data(0, Qt::UserRole).toString();
+                if (!path.isEmpty())
+                    deleteRequested(path);
+            }
+            return;
+        }
+        QTreeWidget::keyPressEvent(event);
+    }
+
+private:
     QWidget* rootActions;
     class RootDelegate final : public QStyledItemDelegate {
     public:

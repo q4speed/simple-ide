@@ -57,6 +57,8 @@ inline QString stylesheet() {
 QDialog { background:@surface; }
 QFrame[role="changeReview"]{background:@surface;border:1px solid @border;border-radius:5px;}
 QLabel { color:@text; }
+QLabel[role="dialogQuestion"] { font-weight:600; padding:0; }
+QLabel[role="dialogEffect"] { color:@muted; padding:0; }
 QLabel[role="heading"] { font-weight:600; padding-bottom:8px; }
 QLabel[role="muted"] { color:@muted; }
 QLabel[role="project"] { font-weight:600; padding:0 10px 4px 10px; }
@@ -165,7 +167,6 @@ QListWidget[role="settingsNav"] { background:#1b2026; border:0; border-right:1px
 QListWidget[role="settingsNav"]::item { padding:9px 12px; border-radius:4px; }
 QFrame[role="preview"] { background:@canvas; border:1px solid @border; border-radius:@radiuspx; }
 QFrame[role="preview"] QLabel { background:transparent; }
-QWidget[role="settingsFooter"] { border-top:1px solid @border; }
 )";
     // Item delegates add the style's focus-frame text inset after QSS padding;
     // headers do not. Compensate so both text origins align across platform styles.

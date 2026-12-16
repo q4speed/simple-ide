@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "extensionmanager.h"
 #include "extensionstate.h"
 #include "languageregistry.h"
@@ -162,8 +163,7 @@ Dialog::Dialog(QWidget *parent) : QDialog(parent) {
     resize(900, 600);
     setMinimumSize(700, 450);
     auto outer = new QVBoxLayout(this);
-    outer->setContentsMargins(20, 18, 20, 18);
-    outer->setSpacing(14);
+    dialogui::arrange(outer);
     auto tools = new QHBoxLayout;
     auto add = new QPushButton("从目录添加…");
     add->setObjectName("extensionAdd");
@@ -221,9 +221,7 @@ Dialog::Dialog(QWidget *parent) : QDialog(parent) {
     feedback->setTextFormat(Qt::PlainText);
     feedback->setProperty("role", "muted");
     outer->addWidget(feedback);
-    auto footer = new QDialogButtonBox(QDialogButtonBox::Close);
-    outer->addWidget(footer);
-    connect(footer, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    dialogui::cancelButton(*this, dialogui::actionRow(outer), "关闭");
     connect(add, &QPushButton::clicked, this, [this] {
         auto path = QFileDialog::getExistingDirectory(this, "选择扩展目录");
         if (!path.isEmpty())

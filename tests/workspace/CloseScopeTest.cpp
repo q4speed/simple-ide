@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "../support/Modal.h"
 #include "projecthost.h"
-#include "theme.h"
+#include "appearance.h"
 #include <QtTest>
 #include <stdexcept>
 void check(bool value, const char *message) {
@@ -22,6 +23,7 @@ int main(int argc, char **argv) {
     QStandardPaths::setTestModeEnabled(true);
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
+    appearance::applyUiFont();
     QHash<QString, std::shared_ptr<State>> states;
     auto factory = [&](QString path, QWidget *parent) {
         auto state = std::make_shared<State>();
@@ -43,7 +45,8 @@ int main(int argc, char **argv) {
                                      ++state->exitChecks;
                                      return state->allow;
                                  },
-                                 [state] { return state->running; }, [state] { return state->valid; }};
+                                 [state] { return state->running; },
+                                 [state] { return state->valid; }};
     };
     auto a = root.filePath("a"), b = root.filePath("b");
     QDir().mkpath(a);
@@ -53,15 +56,30 @@ int main(int argc, char **argv) {
     int prompts = 0;
     auto answer = [&](QMessageBox::StandardButton choice) {
         whenModal("confirmApplicationExit", [&, choice] {
-            auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            auto box = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget());
             check(box && box->objectName() == "confirmApplicationExit", "application-specific dialog");
-            check(box->text().contains("所有项目") && box->text().contains("确认退出"),
+            check(box->findChild<QLabel *>("dialogEffect")->text().contains("所有项目") && box->findChild<QLabel *>("dialogQuestion")->text().contains("确认退出"),
                   "application-specific scope");
-            check(box->button(QMessageBox::Yes)->text() == "退出应用" &&
+            check(box->button(QMessageBox::Ok)->text() == "确认" &&
                       box->button(QMessageBox::Cancel)->text() == "取消",
                   "explicit action labels");
-            check(box->defaultButton() == box->button(QMessageBox::Cancel), "cancel remains default");
-            if (argc > 1 && prompts == 0) box->grab().save(QString::fromLocal8Bit(argv[1]));
+            check(box->button(QMessageBox::Cancel)->isDefault(), "cancel remains default");
+            check(box->findChild<QLabel *>("dialogQuestion")->textFormat() == Qt::PlainText &&
+                      box->button(QMessageBox::Ok)->property("primary").toBool(),
+                  "plain text, explicit primary and safe Escape");
+            auto cancel = box->button(QMessageBox::Cancel);
+            auto ok = box->button(QMessageBox::Ok);
+            auto question = box->findChild<QLabel *>("dialogQuestion");
+            check(question->x() == 20 && question->y() == 20 &&
+                      box->width() - ok->x() - ok->width() == 20 &&
+                      box->height() - ok->y() - ok->height() == 20 &&
+                      ok->x() - cancel->x() - cancel->width() == 8 && cancel->y() == ok->y(),
+                  "consistent insets, cancel before primary and 8 px gap");
+            auto effect = box->findChild<QLabel *>("dialogEffect");
+            check(ok->y() - effect->geometry().bottom() - 1 == dialogui::spacing,
+                  "wrapped body has no excess whitespace above actions");
+            if (argc > 1 && prompts == 0)
+                box->grab().save(QString::fromLocal8Bit(argv[1]));
             ++prompts;
             box->button(choice)->click();
         });
@@ -77,12 +95,12 @@ int main(int argc, char **argv) {
         check(first->stops == 0 && second->stops == 0 && first->exitChecks == 0 && second->exitChecks == 0,
               "cancel stops nothing and preserves project context");
         first->allow = false;
-        answer(QMessageBox::Yes);
+        answer(QMessageBox::Ok);
         check(!host.close() && prompts == 2 && first->stops == 0 && second->stops == 0,
               "draft cancel after exit confirmation stops nothing");
         first->allow = true;
         second->allow = false;
-        answer(QMessageBox::Yes);
+        answer(QMessageBox::Ok);
         check(!host.close() && prompts == 3 && first->stops == 0 && second->stops == 0,
               "later project guard cannot partially stop earlier projects");
         second->allow = true;
@@ -90,7 +108,7 @@ int main(int argc, char **argv) {
         first->valid = false;
         check(!host.close() && !first->stops && !second->stops, "recheck earlier drafts before final exit");
         first->valid = first->running = second->running = true;
-        answer(QMessageBox::Yes);
+        answer(QMessageBox::Ok);
         check(host.close() && prompts == 4 && first->stops == 1 && second->stops == 1,
               "one application confirmation then stop all");
         check(first->projectChecks == 0 && second->projectChecks == 0,
@@ -114,8 +132,9 @@ int main(int argc, char **argv) {
         ProjectHost oneProjectExit(factory);
         oneProjectExit.openProject(a);
         oneProjectExit.show();
-        answer(QMessageBox::Yes);
-        check(oneProjectExit.close() && prompts == 5 && states[a]->projectChecks == 0 && states[a]->exitChecks == 1,
+        answer(QMessageBox::Ok);
+        check(oneProjectExit.close() && prompts == 5 && states[a]->projectChecks == 0 &&
+                  states[a]->exitChecks == 1,
               "window close with a single project still means application exit");
         ProjectHost noTasks(factory);
         noTasks.openProject(a);

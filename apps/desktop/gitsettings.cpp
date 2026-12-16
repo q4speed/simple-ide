@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "gitquery.h"
 #include "gitui.h"
 workbench::SettingsPage gitui::settingsPage(QString root) {
@@ -47,7 +48,7 @@ workbench::SettingsPage gitui::settingsPage(QString root) {
                     if (!runOperation(parent, root, "测试远程读取权限",
                                       {"ls-remote", "--", remotes->currentText(), "HEAD"})
                              .code)
-                        QMessageBox::information(parent, "连接成功", "当前凭据可以读取该远程仓库。");
+                        dialogui::notice(parent, "连接成功", "当前凭据可以读取该远程仓库。");
                 });
             }
             return [=] {
@@ -62,7 +63,7 @@ workbench::SettingsPage gitui::settingsPage(QString root) {
                         args << "--replace-all" << key << val;
                     auto r = query(root, args);
                     if (r.code && !(val.isEmpty() && r.code == 5)) {
-                        QMessageBox::warning(parent, "保存 Git 设置失败", QString::fromUtf8(r.err));
+                        dialogui::notice(parent, "保存 Git 设置失败", QString::fromUtf8(r.err));
                         return false;
                     }
                     field->setModified(false);

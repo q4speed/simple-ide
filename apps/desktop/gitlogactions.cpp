@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "gitlogactions.h"
 #include "backgroundwait.h"
 #include "gitactions.h"
@@ -14,15 +15,9 @@ bool confirm(QWidget *parent, const QString &title, const QString &message, cons
     QDialog dialog(parent);
     dialog.setObjectName("gitLogActionConfirm");
     dialog.setWindowTitle(title);
-    dialog.resize(540, 210);
     dialog.setMinimumWidth(480);
     auto layout = new QVBoxLayout(&dialog);
-    layout->setContentsMargins(20, 18, 20, 18);
-    layout->setSpacing(12);
-    auto label = new QLabel(message);
-    label->setTextFormat(Qt::PlainText);
-    label->setWordWrap(true);
-    layout->addWidget(label);
+    dialogui::heading(layout, message.section('\n', 0, 0), message.section('\n', 1));
     QLineEdit *nameInput = nullptr;
     if (name) {
         layout->addWidget(new QLabel("Branch name"));
@@ -40,16 +35,9 @@ bool confirm(QWidget *parent, const QString &title, const QString &message, cons
             choice->addItem(QString("%1 · %2").arg(i + 1).arg(parents[i].left(12)));
         layout->addWidget(choice);
     }
-    auto buttons = new QDialogButtonBox(QDialogButtonBox::Cancel | QDialogButtonBox::Ok);
-    buttons->button(QDialogButtonBox::Cancel)->setText("取消");
-    auto ok = buttons->button(QDialogButtonBox::Ok);
-    ok->setText("确认");
-    ok->setProperty("primary", true);
-    ok->setObjectName("gitLogActionAccept");
-    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
-    layout->addWidget(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addStretch();
+    dialogui::footer(dialog, layout, "gitLogActionAccept");
+    dialog.resize(dialogui::contentSize(*layout, 540));
     if (dialog.exec() != QDialog::Accepted)
         return false;
     if (name)
@@ -71,7 +59,7 @@ void execute(QWidget *parent, QString root, QString oid, historyactions::Action 
         if (!state)
             return;
         if (!state->error.isEmpty() || state->operation != "revert") {
-            QMessageBox::information(parent, title,
+            dialogui::notice(parent, title,
                                      state->error.isEmpty() ? "当前没有待继续的 Revert。" : state->error);
             return;
         }
@@ -84,16 +72,16 @@ void execute(QWidget *parent, QString root, QString oid, historyactions::Action 
         return historyactions::prepare(root, oid, action, token);
     });
     if (!plan.error.isEmpty()) {
-        QMessageBox::information(parent, title, plan.error);
+        dialogui::notice(parent, title, plan.error);
         return;
     }
     const auto text =
         action == historyactions::Action::Undo
-            ? QString("确认撤销当前提交 %1？\n工作区文件和暂存内容会保留，分支返回父提交 %2。")
+            ? QString("确认撤销当前提交 %1 吗？\n工作区文件和暂存内容会保留，分支返回父提交 %2。")
                   .arg(plan.oid.left(12), plan.parents.first().left(12))
         : action == historyactions::Action::Revert
-            ? QString("确认 Revert 提交 %1？\n将创建新的反向提交，保留原提交历史。").arg(oid.left(12))
-            : "确认取消当前 Revert？本次 Revert 和冲突处理中的改动将被放弃。";
+            ? QString("确认 Revert 提交 %1 吗？\n将创建新的反向提交，保留原提交历史。").arg(oid.left(12))
+            : "确认中止当前 Revert 吗？\n本次 Revert 和冲突处理中的改动将被放弃。";
     int mainline = 0;
     if (!confirm(parent, title, text, action == historyactions::Action::Revert ? plan.parents : QStringList{},
                  mainline))
@@ -104,7 +92,7 @@ void execute(QWidget *parent, QString root, QString oid, historyactions::Action 
     if (!result.error.isEmpty() && !ran) {
         systemmessages::center().publish("Git", title + " · 未执行", systemmessages::State::Warning,
                                          result.error, root);
-        QMessageBox::information(parent, title, result.error);
+        dialogui::notice(parent, title, result.error);
     }
     if (changed)
         changed();
@@ -151,12 +139,12 @@ QMenu *gitlogui::contextMenu(QWidget *parent, const QString &root, const gitlog:
     QObject::connect(branch, &QAction::triggered, menu, [=] {
         QString name;
         int unused = 0;
-        if (!confirm(parent, "New Branch", "基于提交 " + commit.oid.left(12) + " 创建并切换分支。", {},
+        if (!confirm(parent, "New Branch", "确认基于提交 " + commit.oid.left(12) + " 创建并切换分支吗？", {},
                      unused, &name))
             return;
         if (name.isEmpty() || name.startsWith('-') ||
             gitui::query(root, {"check-ref-format", "--branch", name}).code) {
-            QMessageBox::information(parent, "New Branch", "请输入有效的 Branch name。");
+            dialogui::notice(parent, "New Branch", "请输入有效的 Branch name。");
             return;
         }
         if (beforeChange && !beforeChange("New Branch"))
@@ -164,7 +152,7 @@ QMenu *gitlogui::contextMenu(QWidget *parent, const QString &root, const gitlog:
         auto source =
             gitui::query(root, {"rev-parse", "--verify", "--end-of-options", commit.oid + "^{commit}"});
         if (source.code) {
-            QMessageBox::information(parent, "New Branch", "来源提交已不存在，请刷新后重试。");
+            dialogui::notice(parent, "New Branch", "来源提交已不存在，请刷新后重试。");
             return;
         }
         gitui::runOperation(parent, root, "switch -c " + name,

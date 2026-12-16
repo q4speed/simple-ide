@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "changedfilesview.h"
 #include "../support/Modal.h"
 #include "gitactions.h"
@@ -28,15 +29,15 @@ int main(int argc, char **argv) {
     qputenv("GIT_CONFIG_NOSYSTEM", "1");
     QTimer dismiss;
     QObject::connect(&dismiss, &QTimer::timeout, &app, [] {
-        if (auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+        if (auto box = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget()))
             box->accept();
     });
     dismiss.start(10);
     auto input = [&](QString value) {
-        whenModal("QInputDialog", [value] {
-            auto dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+        whenModal("inputDialog", [value] {
+            auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
             check(dialog, "expected branch input");
-            dialog->setTextValue(value);
+            dialog->findChild<QLineEdit *>()->setText(value);
             dialog->accept();
         });
     };

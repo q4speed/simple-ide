@@ -67,6 +67,20 @@ WriteResult write(const QString &path, const QByteArray &bytes, const DiskVersio
 }
 } // namespace documents
 
+QString documents::trashFile(const QString &root, const QString &relative) {
+    const auto base = QDir(root).canonicalPath();
+    if (root.isEmpty() || base.isEmpty() || relative.isEmpty() || QDir::isAbsolutePath(relative) ||
+        QDir::cleanPath(relative) != relative || relative.startsWith("../") ||
+        relative.split('/').contains(".git", Qt::CaseInsensitive))
+        return "无法删除此路径。";
+    const QFileInfo file(QDir(base).filePath(relative));
+    if (!file.isFile() || file.isSymLink() || file.canonicalFilePath() != file.absoluteFilePath())
+        return "文件不存在、是符号链接，或不在当前项目中。";
+    if (!QFile::moveToTrash(file.absoluteFilePath()))
+        return "无法将文件移到系统回收站，未执行永久删除。";
+    return {};
+}
+
 QString documents::renamedPath(const QString &path, const QString &before, const QString &after) {
     return path == before || path.startsWith(before + "/") ? after + path.mid(before.size()) : path;
 }

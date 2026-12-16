@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "localchangespanel.h"
 #include "activityicons.h"
 #include "changedfilesview.h"
@@ -16,7 +17,7 @@ struct LocalChangesPanel::Impl {
     bool reading = false, again = false;
     void report(QString error) {
         if (!error.isEmpty())
-            QMessageBox::warning(view, "Changelist", error);
+            dialogui::notice(view, "Changelist", error);
     }
     void populate() {
         if (!state.error.isEmpty()) {
@@ -88,7 +89,7 @@ struct LocalChangesPanel::Impl {
     }
     void create() {
         bool ok = false;
-        auto name = QInputDialog::getText(view, "New Changelist", "Name", QLineEdit::Normal, {}, &ok);
+        auto name = dialogui::getText(view, "New Changelist", "Name", QLineEdit::Normal, {}, &ok);
         if (ok)
             report(store->create(name));
     }
@@ -124,7 +125,7 @@ struct LocalChangesPanel::Impl {
             move->addSeparator();
             move->addAction("New Changelist…", view, [this, paths] {
                 bool ok = false;
-                auto name = QInputDialog::getText(view, "New Changelist", "Name", QLineEdit::Normal, {}, &ok);
+                auto name = dialogui::getText(view, "New Changelist", "Name", QLineEdit::Normal, {}, &ok);
                 if (!ok)
                     return;
                 QString created;
@@ -146,14 +147,18 @@ struct LocalChangesPanel::Impl {
                     previous = list.name;
             bool ok = false;
             auto name =
-                QInputDialog::getText(view, "Rename Changelist", "Name", QLineEdit::Normal, previous, &ok);
+                dialogui::getText(view, "Rename Changelist", "Name", QLineEdit::Normal, previous, &ok);
             if (ok)
                 report(store->rename(id, name));
         });
         auto remove = menu.addAction("Delete Changelist…", view, [this, id] {
-            if (QMessageBox::question(
-                    view, "Delete Changelist", "删除分类后，文件将移入默认分类；文件内容不会删除。是否确认？",
-                    QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes)
+            QString name;
+            for (const auto &list : store->lists())
+                if (list.id == id)
+                    name = list.name;
+            dialogui::Prompt prompt(view, "Delete Changelist", "确认删除分类“" + name + "”吗？",
+                                        "文件将移入默认分类，磁盘上的内容不会改变。");
+            if (prompt.confirmed())
                 report(store->remove(id));
         });
         remove->setEnabled(store->lists().size() > 1);

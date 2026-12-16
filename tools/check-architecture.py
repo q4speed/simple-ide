@@ -68,6 +68,12 @@ for file in (root / "src").rglob("*"):
         errors.append(f"SQLite escaped history repository: {file.relative_to(root)}")
 if "--smoke-test" in (root / "apps/desktop/main.cpp").read_text():
     errors.append("Development test switches leaked into production startup")
+# Interactive questions share cancellation, button labels and text formatting.
+for file in (root / "apps/desktop").iterdir():
+    if file.suffix not in {".cpp", ".h"} or file.name == "dialogui.h":
+        continue
+    if re.search(r"QMessageBox::(?:question|information|warning|critical)\s*\(|QMessageBox::Question\b|QInputDialog::get|\bQDialogButtonBox\b", file.read_text()):
+        errors.append(f"Use dialogui.h for dialog layouts and actions: {file.relative_to(root)}")
 # Every adjustable split is registered once with the shared layout service.
 for file in (root / "apps/desktop").glob("*.cpp"):
     source = file.read_text()

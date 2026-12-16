@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "../support/Modal.h"
 #include "console.h"
 #include "editor.h"
@@ -107,7 +108,7 @@ int main(int argc, char **argv) {
             dialog->findChild<QPlainTextEdit *>("runEnvironment")->setPlainText("EXAMPLE=value with spaces");
             if (argc > 1)
                 dialog->grab().save(QString::fromLocal8Bit(argv[1]) + ".config.png");
-            dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+            dialog->findChild<QPushButton *>("dialogPrimary")->click();
         });
         auto saved = editRunConfigurations(&editor, root.path(), launches::Registry{}, {}, config);
         check(saved.saved, "configuration saved");
@@ -176,8 +177,8 @@ int main(int argc, char **argv) {
             auto changed = QString::fromUtf8(source).replace("echo DEV", "echo DEV_SAVED");
             active->code->setText(changed);
             auto entry = launches::npmEntries(path, changed).entries.first();
-            whenModal("QMessageBox", [] {
-                auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            whenModal("dialogPrompt", [] {
+                auto box = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget());
                 box->button(QMessageBox::Cancel)->click();
             });
             active->runEntry(entry, launches::EntryAction::Run);
@@ -187,8 +188,8 @@ int main(int argc, char **argv) {
                 if (auto c = dynamic_cast<Console *>(widget))
                     target = c;
             check(target && !target->hasRunningSessions(), "cancel save-before-run does not start a program");
-            whenModal("QMessageBox", [] {
-                auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            whenModal("dialogPrompt", [] {
+                auto box = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget());
                 box->button(QMessageBox::Yes)->click();
             });
             active->runEntry(entry, launches::EntryAction::Run);

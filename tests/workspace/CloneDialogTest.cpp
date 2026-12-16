@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "gitui.h"
 #include "clonerequest.h"
 #include "appearance.h"
@@ -23,7 +24,7 @@ int main(int argc,char** argv){
         QTimer::singleShot(0,&app,[&]{auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());dialog->findChild<QComboBox*>("cloneUrl")->setEditText(address);directory(dialog,dest);check(!dialog->findChild<QPushButton*>("cloneSubmit")->isEnabled(),"nonempty target disabled");directory(dialog,shallow);dialog->findChild<QCheckBox*>("cloneShallow")->setChecked(true);dialog->findChild<QSpinBox*>("cloneDepth")->setValue(1);dialog->findChild<QPushButton*>("cloneSubmit")->click();});
         check(gitui::clone(&owner)==shallow&&git(shallow,{"rev-parse","--is-shallow-repository"})=="true"&&git(shallow,{"rev-list","--count","HEAD"})=="1","depth option passed to real git clone");
         bool sawError=false,retried=false;auto retry=temp.filePath("retry-repo");QTimer flow;flow.setInterval(20);int phase=0;
-        QObject::connect(&flow,&QTimer::timeout,&app,[&]{auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!dialog)return;if(auto box=qobject_cast<QMessageBox*>(dialog)){sawError=true;box->accept();return;}if(dialog->objectName()!="cloneDialog")return;
+        QObject::connect(&flow,&QTimer::timeout,&app,[&]{auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!dialog)return;if(auto box=dynamic_cast<dialogui::Prompt*>(dialog)){sawError=true;box->accept();return;}if(dialog->objectName()!="cloneDialog")return;
             auto url=dialog->findChild<QComboBox*>("cloneUrl");if(phase==0){phase=1;url->setEditText(QUrl::fromLocalFile(temp.filePath("not-a-repository")).toString());directory(dialog,retry);QTimer::singleShot(0,dialog,[dialog]{dialog->findChild<QPushButton*>("cloneSubmit")->click();});}
             else if(phase==1&&sawError){phase=2;retried=true;url->setEditText(address);QTimer::singleShot(0,dialog,[dialog]{dialog->findChild<QPushButton*>("cloneSubmit")->click();});}
         });flow.start();check(gitui::clone(&owner)==retry,"clone dialog permits retry after failure");flow.stop();check(sawError&&retried,"failure shown before retry");

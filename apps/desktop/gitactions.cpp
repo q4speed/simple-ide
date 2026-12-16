@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "gitactions.h"
 #include "appearance.h"
 #include "gitadddialog.h"
@@ -13,7 +14,7 @@ namespace {
 using gitui::query;
 bool validBranch(QWidget *parent, const QString &root, const QString &name) {
     if (name.isEmpty() || name.startsWith('-') || query(root, {"check-ref-format", "--branch", name}).code) {
-        QMessageBox::warning(parent, "branch", "请输入有效的 Git branch。");
+        dialogui::notice(parent, "branch", "请输入有效的 Git branch。");
         return false;
     }
     return true;
@@ -64,14 +65,14 @@ gitui::Branches gitui::readBranches(const QString &root) {
 bool gitui::stagePath(QWidget *parent, const QString &root, const QString &path) {
     auto clean = QDir::cleanPath(path);
     if (QDir::isAbsolutePath(path) || clean == ".." || clean.startsWith("../")) {
-        QMessageBox::warning(parent, "Git 路径", "请选择项目内的路径。");
+        dialogui::notice(parent, "Git 路径", "请选择项目内的路径。");
         return false;
     }
     return addWithPreview(parent, root, path);
 }
 bool gitui::fetch(QWidget *parent, const QString &root) {
     if (query(root, {"remote"}).text().isEmpty()) {
-        QMessageBox::information(parent, "fetch", "当前仓库没有配置远程地址。");
+        dialogui::notice(parent, "fetch", "当前仓库没有配置远程地址。");
         return false;
     }
     return !runOperation(parent, root, "fetch", {"fetch", "--all"}).code;
@@ -83,13 +84,13 @@ bool gitui::createBranch(QWidget *parent, const QString &root, const std::functi
     if (!startRef.isEmpty()) {
         auto source = query(root, {"rev-parse", "--verify", "--end-of-options", startRef + "^{commit}"});
         if (source.code) {
-            QMessageBox::warning(parent, "switch -c", "来源分支已不存在，请刷新后重试。");
+            dialogui::notice(parent, "switch -c", "来源分支已不存在，请刷新后重试。");
             return false;
         }
         start = source.text();
     }
     bool ok = false;
-    auto name = QInputDialog::getText(parent, "switch -c",
+    auto name = dialogui::getText(parent, "switch -c",
                                       startRef.isEmpty()
                                           ? "Branch name（创建后 switch）"
                                           : QString("Branch name（from %1）").arg(startRef.section('/', 2)),
@@ -109,30 +110,23 @@ bool gitui::deleteBranch(QWidget *parent, const QString &root, const Branch &bra
         return false;
     auto current = query(root, {"symbolic-ref", "--quiet", "--short", "HEAD"}).text();
     if (current == branch.name) {
-        QMessageBox::information(parent, "branch -d", "不能删除当前分支，请先 switch 到其他分支。");
+        dialogui::notice(parent, "branch -d", "不能删除当前分支，请先 switch 到其他分支。");
         return false;
     }
     auto before = query(root, {"rev-parse", "--verify", branch.ref});
     if (before.code) {
-        QMessageBox::warning(parent, "branch -d", "分支已不存在，请刷新分支列表。");
+        dialogui::notice(parent, "branch -d", "分支已不存在，请刷新分支列表。");
         return false;
     }
-    QMessageBox confirm(
-        QMessageBox::Question, "branch -d",
-        QString("确认删除本地分支“%1”？\nCommit: %2").arg(branch.name, before.text().left(12)),
-        QMessageBox::Yes | QMessageBox::Cancel, parent);
+    dialogui::Prompt confirm(parent, "branch -d", "确认删除本地分支“" + branch.name + "”吗？",
+                                 "当前提交为 " + before.text().left(12) + "，远程分支不受影响。");
     confirm.setObjectName("gitDeleteBranch");
-    confirm.setTextFormat(Qt::PlainText);
-    confirm.button(QMessageBox::Yes)->setText("确认");
-    confirm.button(QMessageBox::Cancel)->setText("取消");
-    confirm.setDefaultButton(QMessageBox::Cancel);
-    confirm.setEscapeButton(QMessageBox::Cancel);
-    if (confirm.exec() != QMessageBox::Yes)
+    if (!confirm.confirmed())
         return false;
     auto after = query(root, {"rev-parse", "--verify", branch.ref});
     if (after.code || after.text() != before.text() ||
         query(root, {"symbolic-ref", "--quiet", "--short", "HEAD"}).text() == branch.name) {
-        QMessageBox::warning(parent, "branch -d", "分支状态已变化，请刷新后重新确认。");
+        dialogui::notice(parent, "branch -d", "分支状态已变化，请刷新后重新确认。");
         return false;
     }
     return !runOperation(parent, root, "branch -d " + branch.name, {"branch", "-d", "--", branch.name}).code;
@@ -145,7 +139,7 @@ bool gitui::checkout(QWidget *parent, const QString &root, const Branch &branch,
     if (branch.remote) {
         bool ok = false;
         name =
-            QInputDialog::getText(parent, "switch --track", "Local branch name", QLineEdit::Normal,
+            dialogui::getText(parent, "switch --track", "Local branch name", QLineEdit::Normal,
                                   branch.remoteName.isEmpty() ? branch.name.section('/', 1)
                                                               : branch.name.mid(branch.remoteName.size() + 1),
                                   &ok)
@@ -169,12 +163,10 @@ void gitui::history(QWidget *parent, const QString &root, const QString &path,
     dialog.setWindowTitle("Git log");
     dialog.resize(1180, 680);
     QVBoxLayout layout(&dialog);
-    layout.setContentsMargins(8, 8, 8, 8);
+    dialogui::arrange(&layout);
     auto panel = new GitLogPanel(root, path, &dialog);
     panel->openFile = std::move(openFile);
     layout.addWidget(panel);
-    QDialogButtonBox buttons(QDialogButtonBox::Close);
-    layout.addWidget(&buttons);
-    QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    dialogui::cancelButton(dialog, dialogui::actionRow(&layout), "关闭");
     dialog.exec();
 }

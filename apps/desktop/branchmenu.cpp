@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "gitactions.h"
 #include "gitquery.h"
 #include "theme.h"
@@ -114,7 +115,7 @@ QMenu *GitBranchMenu::branchActions(const gitui::Branch &branch, const QString &
                     return;
                 if (gitui::query(directory, {"symbolic-ref", "--quiet", "--short", "HEAD"}).text() !=
                     branch.name) {
-                    QMessageBox::information(parentWidget(), "Git", "当前分支已变化，请重新打开分支菜单。");
+                    dialogui::notice(parentWidget(), "Git", "当前分支已变化，请重新打开分支菜单。");
                     return;
                 }
                 original->trigger();

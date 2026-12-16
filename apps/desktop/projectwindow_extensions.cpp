@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "extensionmanager.h"
 #include "projectwindow_p.h"
 void ProjectWindow::history(bool file, const QString &explicitPath) {
@@ -7,6 +8,7 @@ void ProjectWindow::history(bool file, const QString &explicitPath) {
     dlg.setWindowTitle("最近修改 · 72 小时");
     dlg.resize(690, 430);
     auto l = new QVBoxLayout(&dlg);
+    dialogui::arrange(l);
     auto scope = new QCheckBox("只看 " + path);
     scope->setChecked(!path.isEmpty());
     scope->setVisible(!path.isEmpty());
@@ -63,7 +65,7 @@ void ProjectWindow::history(bool file, const QString &explicitPath) {
             [&, path](const HistoryVersion &r) {
                 list->setEnabled(true);
                 if (!r.available) {
-                    QMessageBox::information(&dlg, "历史预览", "此版本已过期或没有可预览的正文");
+                    dialogui::notice(&dlg, "历史预览", "此版本已过期或没有可预览的正文");
                     return;
                 }
                 auto e = new Editor;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "projecthost.h"
 #include "projectmenu.h"
 ProjectHost::ProjectHost(Factory create, QWidget *parent) : QMainWindow(parent), factory(std::move(create)) {
@@ -136,7 +137,7 @@ QWidget *ProjectHost::openProject(const QString &value) {
         return currentProject();
     }
     if (!QFileInfo(path).isDir()) {
-        QMessageBox::warning(this, "打开项目", "项目目录不存在，可能已被移动或删除。\n" + path);
+        dialogui::notice(this, "打开项目", "项目目录不存在，可能已被移动或删除。\n" + path);
         return nullptr;
     }
     auto session = std::make_shared<Session>();
@@ -254,16 +255,10 @@ void ProjectHost::closeEvent(QCloseEvent *event) {
             if (session->page.hasRunningTasks && session->page.hasRunningTasks())
                 running = true;
     if (running) {
-        QMessageBox prompt(
-            QMessageBox::Question, "退出应用",
-            "确认退出 Simple IDE 吗？\n退出后，所有项目将关闭，正在运行的程序、调试会话和扩展任务将停止。",
-            QMessageBox::Yes | QMessageBox::Cancel, this);
+        dialogui::Prompt prompt(this, "退出应用", "确认退出 Simple IDE 吗？",
+                                    "所有项目将关闭，正在运行的程序、调试会话和扩展任务将停止。");
         prompt.setObjectName("confirmApplicationExit");
-        prompt.button(QMessageBox::Yes)->setText("退出应用");
-        prompt.button(QMessageBox::Cancel)->setText("取消");
-        prompt.setDefaultButton(QMessageBox::Cancel);
-        prompt.setEscapeButton(QMessageBox::Cancel);
-        if (prompt.exec() != QMessageBox::Yes) {
+        if (!prompt.confirmed()) {
             event->ignore();
             return;
         }

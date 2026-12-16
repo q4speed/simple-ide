@@ -1,6 +1,49 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "changelists.h"
 #include "projectwindow_p.h"
+
+void ProjectWindow::deleteProjectFile(const QString &path) {
+    if (!ws || path.isEmpty() || nodeDirectory(path))
+        return;
+    const auto owner = ws;
+    const auto revision = pathRevision;
+    const auto absolute = QDir(owner->root).filePath(path);
+    auto modified = [&] {
+        for (auto it = docs.cbegin(); it != docs.cend(); ++it)
+            if (it->path == path && it.key()->code->isModified())
+                return true;
+        return false;
+    };
+    if (modified()) {
+        dialogui::notice(this, "删除文件", "文件有未保存的更改，请先保存或关闭该标签页。\n" + path);
+        return;
+    }
+#ifdef Q_OS_MACOS
+    const auto effect = "文件将移到废纸篓。";
+#else
+    const auto effect = "文件将移到回收站。";
+#endif
+    dialogui::Prompt box(this, "删除文件", "确认删除文件“" + path + "”吗？", effect);
+    box.setObjectName("deleteProjectFileDialog");
+    if (!box.confirmed() || ws != owner || revision != pathRevision || modified())
+        return;
+    const auto error = documents::trashFile(owner->root, path);
+    if (!error.isEmpty()) {
+        message(path + " · " + error, systemmessages::State::Error);
+        dialogui::notice(this, "删除文件", error);
+        return;
+    }
+    ++pathRevision;
+    fileTree->removeFile(path);
+    for (auto editor : docs.keys())
+        if (docs.value(editor).path == path)
+            static_cast<EditorTabs *>(tabs)->closePage(editor);
+    for (auto window : findChildren<QWidget *>())
+        if (window->isWindow() && window->windowFilePath() == absolute)
+            window->close();
+    scan(true);
+}
 
 void ProjectWindow::renameProjectPath(const QString &path) {
     if (!ws || path.isEmpty())
@@ -14,8 +57,7 @@ void ProjectWindow::renameProjectPath(const QString &path) {
     dialog.resize(520, 180);
     dialog.setSizeGripEnabled(true);
     auto layout = new QVBoxLayout(&dialog);
-    layout->setContentsMargins(20, 18, 20, 18);
-    layout->setSpacing(12);
+    dialogui::arrange(layout);
     auto label = new QLabel("新名称：");
     layout->addWidget(label);
     auto input = new QLineEdit(source.fileName());
@@ -24,15 +66,7 @@ void ProjectWindow::renameProjectPath(const QString &path) {
     label->setBuddy(input);
     layout->addWidget(input);
     layout->addStretch();
-    auto buttons = new QDialogButtonBox(QDialogButtonBox::Cancel | QDialogButtonBox::Ok);
-    buttons->button(QDialogButtonBox::Cancel)->setText("取消");
-    auto confirm = buttons->button(QDialogButtonBox::Ok);
-    confirm->setText("确认");
-    confirm->setProperty("primary", true);
-    confirm->setDefault(true);
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    dialogui::footer(dialog, layout, "dialogPrimary", "确认", true);
     QTimer::singleShot(0, &dialog, [&] {
         input->setFocus();
         input->setSelection(0, source.isDir() || source.completeBaseName().isEmpty()
@@ -49,7 +83,7 @@ void ProjectWindow::renameProjectPath(const QString &path) {
     auto affected = [&](const QString &value) { return value == path || value.startsWith(path + "/"); };
     auto fail = [&](const QString &error) {
         message(error, systemmessages::State::Error);
-        QMessageBox::warning(this, "重命名", error);
+        dialogui::notice(this, "重命名", error);
     };
     for (auto it = docs.cbegin(); it != docs.cend(); ++it) {
         if (!affected(it->path) && (it->path == planned || it->path.startsWith(planned + "/"))) {

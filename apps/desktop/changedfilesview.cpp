@@ -279,11 +279,11 @@ struct ChangedFilesView::Impl {
             return moved;
         };
         QObject::connect(view, &QTreeView::expanded, view, [this](auto index) {
-            if (!updating)
+            if (grouped && !updating)
                 expanded.insert(index.data(Qt::UserRole + 1).toString());
         });
         QObject::connect(view, &QTreeView::collapsed, view, [this](auto index) {
-            if (!updating)
+            if (grouped && !updating)
                 expanded.remove(index.data(Qt::UserRole + 1).toString());
         });
         task->completed = [this](auto tree) {
@@ -295,28 +295,25 @@ struct ChangedFilesView::Impl {
             loading = false;
             view->setRootIndex(grouped ? model->node(0) : QModelIndex{});
             view->setEnabled(true);
-            view->setExpanded(model->node(0), true);
-            if (grouped)
+            if (!grouped) {
+                view->expandAll();
+            } else {
                 for (int id : model->tree->nodes[0].children)
                     if (!seenGroups.contains(model->tree->nodes[id].group)) {
                         seenGroups.insert(model->tree->nodes[id].group);
                         expanded.insert(model->tree->nodes[id].path);
                     }
-            for (const auto &path : expanded)
-                if (model->tree->paths.contains(path))
-                    view->setExpanded(model->node(model->tree->paths.value(path)), true);
+                for (const auto &path : expanded)
+                    if (model->tree->paths.contains(path))
+                        view->setExpanded(model->node(model->tree->paths.value(path)), true);
+            }
             int selected = model->tree->paths.value(preferred, -1);
             if (selected < 0) {
                 selected = 0;
                 while (!model->tree->nodes[selected].file && !model->tree->nodes[selected].children.isEmpty())
                     selected = model->tree->nodes[selected].children.first();
             }
-            if (selected >= 0) {
-                for (int p = model->tree->nodes[selected].parent; !grouped && p >= 0;
-                     p = model->tree->nodes[p].parent)
-                    view->setExpanded(model->node(p), true);
-                view->setCurrentIndex(model->node(selected));
-            }
+            view->setCurrentIndex(model->node(selected));
             if (!dropSelection.isEmpty()) {
                 view->selectionModel()->clearSelection();
                 for (const auto &path : dropSelection) {

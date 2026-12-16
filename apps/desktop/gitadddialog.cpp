@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "gitadddialog.h"
 #include "backgroundwait.h"
 #include "gitprocess.h"
@@ -90,11 +91,11 @@ bool gitui::addWithPreview(QWidget *parent, const QString &root, const QString &
     if (preview.canceled)
         return false;
     if (!preview.error.isEmpty()) {
-        QMessageBox::warning(parent, "add", preview.error);
+        dialogui::notice(parent, "add", preview.error);
         return false;
     }
     if (preview.files.isEmpty()) {
-        QMessageBox::information(parent, "add", "没有尚未跟踪的新文件。");
+        dialogui::notice(parent, "add", "没有尚未跟踪的新文件。");
         return false;
     }
     QDialog dialog(parent);
@@ -102,15 +103,8 @@ bool gitui::addWithPreview(QWidget *parent, const QString &root, const QString &
     dialog.setWindowTitle("Git add");
     dialog.resize(680, 460);
     QVBoxLayout layout(&dialog);
-    layout.setContentsMargins(24, 24, 24, 24);
-    layout.setSpacing(12);
-    QLabel heading(QString("确认 add 以下 %1 个新文件？").arg(preview.files.size()));
-    layout.addWidget(&heading);
-    QLabel scope(path.isEmpty() ? root : QDir(root).filePath(path));
-    scope.setTextFormat(Qt::PlainText);
-    scope.setWordWrap(true);
-    scope.setProperty("role", "muted");
-    layout.addWidget(&scope);
+    dialogui::heading(&layout, QString("确认将以下 %1 个新文件加入暂存区吗？").arg(preview.files.size()),
+                          path.isEmpty() ? root : QDir(root).filePath(path));
     QTreeView list;
     list.setObjectName("gitAddFiles");
     list.setRootIsDecorated(false);
@@ -120,27 +114,18 @@ bool gitui::addWithPreview(QWidget *parent, const QString &root, const QString &
     list.header()->setSectionResizeMode(0, QHeaderView::Stretch);
     list.header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     layout.addWidget(&list, 1);
-    QDialogButtonBox buttons(QDialogButtonBox::Cancel);
-    buttons.button(QDialogButtonBox::Cancel)->setText("取消");
-    buttons.button(QDialogButtonBox::Cancel)->setDefault(true);
-    auto submit = buttons.addButton("add", QDialogButtonBox::AcceptRole);
-    submit->setObjectName("gitAddConfirm");
-    submit->setProperty("primary", true);
-    submit->setAutoDefault(false);
-    layout.addWidget(&buttons);
-    QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    dialogui::footer(dialog, &layout, "gitAddConfirm");
     if (dialog.exec() != QDialog::Accepted)
         return false;
     const auto current = readPreview(parent, root, path);
     if (current.canceled)
         return false;
     if (!current.error.isEmpty()) {
-        QMessageBox::warning(parent, "add", current.error);
+        dialogui::notice(parent, "add", current.error);
         return false;
     }
     if (current.state != preview.state || current.prefix != preview.prefix) {
-        QMessageBox::warning(parent, "add", "待 add 的文件列表已变化，请重新打开对话框确认。");
+        dialogui::notice(parent, "add", "待 add 的文件列表已变化，请重新打开对话框确认。");
         return false;
     }
     QByteArray paths;

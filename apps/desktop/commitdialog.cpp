@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "activityicons.h"
 #include "appearance.h"
 #include "asyncresult.h"
@@ -25,8 +26,7 @@ QString messageComposer(QWidget *parent, const QString &root, const QStringList 
     dialog.setWindowTitle("Commit Message");
     dialog.resize(760, 650);
     QVBoxLayout layout(&dialog);
-    layout.setContentsMargins(24, 24, 24, 24);
-    layout.setSpacing(14);
+    dialogui::arrange(&layout);
     QFormLayout form;
     form.setHorizontalSpacing(18);
     form.setVerticalSpacing(12);
@@ -84,12 +84,7 @@ QString messageComposer(QWidget *parent, const QString &root, const QStringList 
     preview.setReadOnly(true);
     preview.setFont(appearance::codeFont());
     layout.addWidget(&preview, 1);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttons.button(QDialogButtonBox::Cancel)->setText("Cancel");
-    auto ok = buttons.button(QDialogButtonBox::Ok);
-    ok->setText("OK");
-    ok->setProperty("primary", true);
-    layout.addWidget(&buttons);
+    auto ok = dialogui::footer(dialog, &layout, "dialogPrimary", "确认", true);
     auto generated = [&] {
         return commitmessage::format({type.currentData().toString(), scope.currentText(), summary.text(),
                                       body.toPlainText(), breaking.toPlainText(), issues.text()});
@@ -106,8 +101,6 @@ QString messageComposer(QWidget *parent, const QString &root, const QStringList 
     QObject::connect(&type, &QComboBox::currentIndexChanged, &dialog, update);
     QObject::connect(&scope, &QComboBox::currentTextChanged, &dialog, update);
     update();
-    QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (dialog.exec() != QDialog::Accepted)
         return {};
     auto used = scope.currentText().trimmed();
@@ -344,16 +337,14 @@ class CommitDialog final : public QDialog {
             return;
         if (!author->text().trimmed().isEmpty() &&
             !QRegularExpression("^.+ <[^<>]+>$").match(author->text().trimmed()).hasMatch()) {
-            QMessageBox::warning(this, "Author", "请使用 Name <email> 格式，留空则沿用 Git 的作者信息。");
+            dialogui::notice(this, "Author", "请使用 Name <email> 格式，留空则沿用 Git 的作者信息。");
             return;
         }
         if (amend->isChecked()) {
-            QMessageBox confirm(QMessageBox::Question, "commit --amend",
-                                "将重写最后一次 commit：" + plan->head.left(8),
-                                QMessageBox::Ok | QMessageBox::Cancel, this);
-            confirm.setOption(QMessageBox::Option::DontUseNativeDialog);
-            confirm.setDefaultButton(QMessageBox::Cancel);
-            if (confirm.exec() != QMessageBox::Ok)
+            dialogui::Prompt confirm(this, "commit --amend",
+                                         "确认重写最后一次提交 " + plan->head.left(8) + " 吗？",
+                                         "原提交将被替换，提交哈希会改变。");
+            if (!confirm.confirmed())
                 return;
         }
         committing = true;
@@ -373,7 +364,7 @@ class CommitDialog final : public QDialog {
                 status->setText(checked.error);
                 systemmessages::center().publish("Git", "commit · 内容已变化", systemmessages::State::Warning,
                                                  checked.error, root);
-                QMessageBox::information(this, "commit 内容已变化", checked.error);
+                dialogui::notice(this, "commit 内容已变化", checked.error);
                 refresh();
                 return;
             }
@@ -397,7 +388,7 @@ class CommitDialog final : public QDialog {
             if (!result.warning.isEmpty()) {
                 systemmessages::center().publish("Git", "commit · 请核对 index",
                                                  systemmessages::State::Warning, result.warning, root);
-                QMessageBox::information(this, "commit", result.warning);
+                dialogui::notice(this, "commit", result.warning);
             }
             committing = true;
             auto remaining =
@@ -435,8 +426,7 @@ class CommitDialog final : public QDialog {
         resize(1100, 780);
         setMinimumSize(820, 620);
         auto outer = new QVBoxLayout(this);
-        outer->setContentsMargins(20, 16, 20, 16);
-        outer->setSpacing(12);
+        dialogui::arrange(outer);
         auto bar = new QHBoxLayout;
         branch = new QLabel("branch");
         bar->addWidget(branch);
@@ -467,7 +457,6 @@ class CommitDialog final : public QDialog {
         files = new ChangedFilesView(2);
         files->setObjectName("commitFiles");
         files->setHeaderLabel("Changes");
-        connect(files, &ChangedFilesView::ready, files, &QTreeView::expandAll);
         left->addWidget(files, 2);
         auto title = new QHBoxLayout;
         title->addWidget(new QLabel("Commit Message"));
@@ -523,14 +512,12 @@ class CommitDialog final : public QDialog {
         vertical->addWidget(bottom);
         layoutstate::splitter(vertical, "git.commit.rows",
                               [](const QSplitter &) { return QList<int>{5, 4}; });
-        auto footer = new QHBoxLayout;
+        auto footer = dialogui::actionRow(outer);
         status = new QLabel;
         status->setWordWrap(true);
         status->setProperty("role", "muted");
-        footer->addWidget(status, 1);
-        auto cancel = new QPushButton("Cancel");
-        connect(cancel, &QPushButton::clicked, this, &CommitDialog::reject);
-        footer->addWidget(cancel);
+        footer->insertWidget(0, status, 1);
+        dialogui::cancelButton(*this, footer);
         submit = new QToolButton;
         submit->setObjectName("commitSubmit");
         submit->setText("commit");
@@ -540,7 +527,7 @@ class CommitDialog final : public QDialog {
         auto push = menu->addAction("commit and push…");
         submit->setMenu(menu);
         footer->addWidget(submit);
-        outer->addLayout(footer);
+        submit->setMinimumSize(96, 34);
         connect(submit, &QToolButton::clicked, this, [this] { commit(false); });
         connect(push, &QAction::triggered, this, [this] { commit(true); });
         preparation.completed = [this](commitmodel::PlanPtr result) { showPlan(std::move(result)); };
@@ -590,7 +577,7 @@ class CommitDialog final : public QDialog {
 void gitui::commit(QWidget *parent, const QString &root) {
     auto repository = gitui::query(root, {"rev-parse", "--show-toplevel"});
     if (repository.code) {
-        QMessageBox::information(parent, "commit", "当前目录没有可用的 Git worktree。");
+        dialogui::notice(parent, "commit", "当前目录没有可用的 Git worktree。");
         return;
     }
     CommitDialog dialog(parent, repository.text());

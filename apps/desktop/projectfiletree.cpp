@@ -48,6 +48,13 @@ void ProjectFileTree::apply(const Snapshot &next) {
         drawTree();
 }
 
+void ProjectFileTree::removeFile(const QString &path) {
+    pendingSavedColors.remove(path);
+    // Ignored folders are loaded on demand and not reconciled by workspace scans.
+    if (auto item = node(path); item && item->data(0, Qt::UserRole).isValid())
+        delete treeNodes.take(path);
+}
+
 void ProjectFileTree::saved(const QString &path, const QByteArray &bytes) {
     if (snapshot.isIgnored(path))
         pendingSavedColors.remove(path);

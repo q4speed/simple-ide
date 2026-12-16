@@ -59,6 +59,11 @@ int main(int argc, char **argv) {
         auto initial = QString::fromLatin1(git(root.path(), {"rev-parse", "HEAD"}));
         put(root.filePath("new/literal[1].txt"), "second\n");
         git(root.path(), {"add", "--", "new/literal[1].txt"});
+        for (QString dir : {"src/main", "src/test"}) {
+            QDir().mkpath(root.filePath(dir));
+            put(root.filePath(dir + "/example.txt"), "example\n");
+        }
+        git(root.path(), {"add", "--", "src"});
         git(root.path(), {"commit", "-m", "second commit"});
         auto second = QString::fromLatin1(git(root.path(), {"rev-parse", "HEAD"}));
         git(root.path(), {"tag", "v1"});
@@ -114,7 +119,10 @@ int main(int argc, char **argv) {
         };
         auto target = files->findPath("new/literal[1].txt");
         check(target.isValid(), "changed files tree populated");
-        files->expand(target.parent());
+        for (QString dir : {"", "new", "src", "src/main", "src/test"})
+            check(files->isExpanded(files->findPath(dir)), "all changed folders expanded by default");
+        files->collapse(files->findPath("src"));
+        check(!files->isExpanded(files->findPath("src")), "manual collapse remains available");
         auto point = files->visualRect(target).center();
         QTest::mouseClick(files->viewport(), Qt::LeftButton, Qt::NoModifier, point);
         check(opens == 0, "single click does not open file");
@@ -163,7 +171,7 @@ int main(int argc, char **argv) {
         auto fileItem = [&] { return changed->findPath("new/literal[1].txt"); };
         check(await([&] { return !changed->loading() && fileItem().isValid(); }),
               "embedded changed files ready");
-        changed->expand(fileItem().parent());
+        check(changed->isExpanded(fileItem().parent()), "embedded tree opens expanded");
         auto position = changed->visualRect(fileItem()).center();
         QTest::mouseClick(changed->viewport(), Qt::LeftButton, Qt::NoModifier, position);
         QTest::mouseDClick(changed->viewport(), Qt::LeftButton, Qt::NoModifier, position);

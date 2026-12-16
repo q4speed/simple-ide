@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "layoutstate.h"
 #include "runconfigurationdialog.h"
 #include "activityicons.h"
@@ -285,8 +286,7 @@ class ConfigurationDialog final : public QDialog {
         setWindowTitle("Run / Debug Configurations");
         resize(940, 690);
         auto layout = new QVBoxLayout(this);
-        layout->setContentsMargins(16, 14, 16, 14);
-        layout->setSpacing(12);
+        dialogui::arrange(layout);
         auto columns = new QSplitter;
         auto left = new QWidget;
         auto leftLayout = new QVBoxLayout(left);
@@ -328,16 +328,12 @@ class ConfigurationDialog final : public QDialog {
         error->setTextFormat(Qt::PlainText);
         error->setProperty("role", "muted");
         layout->addWidget(error);
-        auto buttons =
-            new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply | QDialogButtonBox::Cancel);
-        buttons->button(QDialogButtonBox::Ok)->setProperty("primary", true);
-        layout->addWidget(buttons);
-        connect(buttons, &QDialogButtonBox::accepted, this, [this] {
+        auto buttons = dialogui::actions(*this, layout, "确认", "dialogPrimary", "应用");
+        connect(buttons.primary, &QPushButton::clicked, this, [this] {
             if (persist())
                 accept();
         });
-        connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this] { persist(); });
-        connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+        connect(buttons.secondary, &QPushButton::clicked, this, [this] { persist(); });
         choices = new LatestTask<ChoiceInput, ChoiceOutput>(this, &choicePool(), [](auto input, auto token) {
             ChoiceOutput out;
             out.revision = input.revision;

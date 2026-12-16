@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "layoutstate.h"
 #include "pushdialog.h"
 #include "changedfilesview.h"
@@ -84,8 +85,7 @@ class PushDialog final : public QDialog {
         resize(1000, 650);
         setMinimumSize(760, 480);
         auto layout = new QVBoxLayout(this);
-        layout->setContentsMargins(20, 16, 20, 16);
-        layout->setSpacing(12);
+        dialogui::arrange(layout);
         auto mapping = new QGridLayout;
         mapping->setHorizontalSpacing(12);
         mapping->setVerticalSpacing(6);
@@ -163,14 +163,8 @@ class PushDialog final : public QDialog {
         status->setTextFormat(Qt::PlainText);
         status->setWordWrap(true);
         layout->addWidget(status);
-        auto buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
-        submit = buttons->addButton("push", QDialogButtonBox::AcceptRole);
-        submit->setObjectName("gitPushConfirm");
-        submit->setProperty("primary", true);
+        submit = dialogui::actions(*this, layout, "push", "gitPushConfirm").primary;
         submit->setEnabled(false);
-        submit->setAutoDefault(false);
-        buttons->button(QDialogButtonBox::Cancel)->setText("Cancel");
-        layout->addWidget(buttons);
         preview = new LatestTask<gitpush::Selection, gitpush::Plan>(this, QThreadPool::globalInstance(),
                                                                     gitpush::prepare);
         detail = new LatestTask<DetailRequest, gitlog::Detail>(
@@ -231,8 +225,7 @@ class PushDialog final : public QDialog {
             else
                 detail->submit({root, oid});
         });
-        connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-        connect(buttons, &QDialogButtonBox::accepted, this, [this] {
+        connect(submit, &QPushButton::clicked, this, [this] {
             if (plan && plan->error.isEmpty() && submit->isEnabled()) {
                 plan->selection.upstream = upstream->isChecked();
                 accept();
@@ -246,19 +239,19 @@ class PushDialog final : public QDialog {
 bool gitui::pushWithPreview(QWidget *parent, const QString &root) {
     auto branches = readBranches(root);
     if (!branches.error.isEmpty()) {
-        QMessageBox::warning(parent, "push", branches.error);
+        dialogui::notice(parent, "push", branches.error);
         return false;
     }
     bool local = false;
     for (const auto &b : branches.items)
         local |= !b.remote && !b.unborn;
     if (!local) {
-        QMessageBox::information(parent, "push", "请先创建有提交的 Local branch。");
+        dialogui::notice(parent, "push", "请先创建有提交的 Local branch。");
         return false;
     }
     auto names = query(root, {"remote"}).text().split('\n', Qt::SkipEmptyParts);
     if (names.isEmpty()) {
-        QMessageBox::information(parent, "push", "当前仓库没有配置 remote。");
+        dialogui::notice(parent, "push", "当前仓库没有配置 remote。");
         return false;
     }
     PushDialog dialog(parent, root, branches, names);
@@ -269,7 +262,7 @@ bool gitui::pushWithPreview(QWidget *parent, const QString &root) {
                                   [plan](auto token) { return gitpush::validate(plan, token); });
     if (!error.isEmpty()) {
         systemmessages::center().publish("Git", "push · 未执行", systemmessages::State::Warning, error, root);
-        QMessageBox::warning(parent, "push", error);
+        dialogui::notice(parent, "push", error);
         return false;
     }
     if (runOperation(parent, root, "push " + plan.selection.branch, gitpush::arguments(plan)).code)

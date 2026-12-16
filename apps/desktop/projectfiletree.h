@@ -8,6 +8,7 @@ class ProjectFileTree final : public QObject {
     explicit ProjectFileTree(QTreeWidget *view);
     void reset(const QString &directory);
     void apply(const Snapshot &next);
+    void removeFile(const QString &path);
     void saved(const QString &path, const QByteArray &bytes);
     void renameTreeItems(const QString &path, const QString &destination);
     void refreshColors(QSet<QString> dirty);

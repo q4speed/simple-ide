@@ -77,6 +77,7 @@ class ProjectWindow : public QMainWindow {
     bool canClose();
     bool canRun();
 
+    void deleteProjectFile(const QString &path);
     bool nodeDirectory(const QString &path) const;
     QString nodeFolder(const QString &path) const;
     QString gitTarget() const;

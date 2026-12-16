@@ -1,3 +1,4 @@
+#include "dialogui.h"
 #include "editor.h"
 #include "editorcommands.h"
 #include <QTest>
@@ -149,11 +150,11 @@ int main(int argc, char **argv) {
         bool conflictShown=false;
         QTimer answer;
         QObject::connect(&answer,&QTimer::timeout,&app,[&]{
-            auto box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            auto box=dynamic_cast<dialogui::Prompt*>(QApplication::activeModalWidget());
             if(!box)return;
-            if(box->objectName()!="shortcutConflict"||!box->informativeText().contains("转为小写"))throw std::runtime_error("case conflict not shown");
+            if(box->objectName()!="shortcutConflict"||!box->findChild<QLabel *>("dialogEffect")->text().contains("转为小写"))throw std::runtime_error("case conflict not shown");
             conflictShown=true;
-            for(auto button:box->buttons())if(button->text()=="替换绑定"){button->click();return;}
+            for(auto button:box->findChildren<QPushButton *>())if(button->text()=="确认"){button->click();return;}
         });
         answer.start(10);
         QTest::keySequence(incoming,oldLower);

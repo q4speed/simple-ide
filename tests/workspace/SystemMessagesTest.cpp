@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "gitui.h"
 #include "systemmessages.h"
 #include <QtTest>
@@ -23,7 +24,7 @@ int main(int argc,char** argv){
         });inspect.start();
         auto result=gitui::runOperation(&owner,temp.path(),"test progress",{"-c","alias.progress=!printf 'phase one\\n'; sleep 1; printf 'phase two\\n'","progress"});inspect.stop();
         check(!result.code&&sawRunning&&sawOutput,"streamed output while process runs");check(center().entry(0)->state==State::Success&&center().entry(0)->details.contains("phase two"),"success recorded");
-        bool sawError=false;QTimer errors;errors.setInterval(10);QObject::connect(&errors,&QTimer::timeout,&app,[&]{auto box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());if(!box)return;sawError=box->informativeText().contains("network rejected")&&box->detailedText().contains("network rejected");if(argc>1)box->grab().save(QString::fromLocal8Bit(argv[1])+".error.png");box->accept();});errors.start();
+        bool sawError=false;QTimer errors;errors.setInterval(10);QObject::connect(&errors,&QTimer::timeout,&app,[&]{auto box=dynamic_cast<dialogui::Prompt*>(QApplication::activeModalWidget());if(!box)return;sawError=box->findChild<QLabel *>("dialogEffect")->text().contains("network rejected")&&box->findChild<QPlainTextEdit *>("dialogDetails")->toPlainText().contains("network rejected");if(argc>1)box->grab().save(QString::fromLocal8Bit(argv[1])+".error.png");box->accept();});errors.start();
         result=gitui::runOperation(&owner,temp.path(),"test failure",{"-c","alias.failure=!printf 'network rejected\\n' >&2; exit 9","failure"});errors.stop();
         check(result.code&&sawError&&center().entry(0)->state==State::Error,"failure visible and retained");
         QTimer cancel;cancel.setInterval(20);QObject::connect(&cancel,&QTimer::timeout,&app,[&]{auto dialog=owner.findChild<QDialog*>("gitOperation");if(dialog&&dialog->isVisible()){cancel.stop();dialog->reject();}});cancel.start();

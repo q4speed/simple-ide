@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "workbench.h"
 #include "appearance.h"
 #include "shortcuts.h"
@@ -57,8 +58,7 @@ void workbench::settings(QWidget *parent, SettingsPage page, std::function<void(
     dlg.resize(800, 590);
     dlg.setMinimumWidth(680);
     QVBoxLayout layout(&dlg);
-    layout.setContentsMargins(0, 0, 0, 0);
-    layout.setSpacing(0);
+    dialogui::arrange(&layout);
     QWidget content;
     QHBoxLayout contentLayout(&content);
     contentLayout.setContentsMargins(0, 0, 0, 0);
@@ -182,24 +182,13 @@ void workbench::settings(QWidget *parent, SettingsPage page, std::function<void(
     QFormLayout form(&extraPage);
     configureForm(form);
     auto savePage = page.build(form);
-    QWidget footer;
-    footer.setProperty("role", "settingsFooter");
-    QDialogButtonBox buttons(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
-    buttons.button(QDialogButtonBox::Save)->setText("保存");
-    buttons.button(QDialogButtonBox::Save)->setProperty("primary", true);
-    buttons.button(QDialogButtonBox::Cancel)->setText("取消");
-    QHBoxLayout footerLayout(&footer);
-    footerLayout.setContentsMargins(16, 12, 16, 12);
-    footerLayout.addStretch();
-    footerLayout.addWidget(&buttons);
-    layout.addWidget(&footer);
-    QObject::connect(&buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    QObject::connect(&buttons, &QDialogButtonBox::accepted, &dlg, [&] {
+    auto buttons = dialogui::actions(dlg, &layout, "保存");
+    QObject::connect(buttons.primary, &QPushButton::clicked, &dlg, [&] {
         if (!shortcutEditor.resolvePendingConflicts())
             return;
         auto shortcutError = shortcutEditor.validationError();
         if (!shortcutError.isEmpty()) {
-            QMessageBox::warning(&dlg, "快捷键冲突", shortcutError);
+            dialogui::notice(&dlg, "快捷键冲突", shortcutError);
             return;
         }
         if (!savePage())

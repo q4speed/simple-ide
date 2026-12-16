@@ -1,3 +1,4 @@
+#include "dialogui.h"
 #include "projectwindow_p.h"
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
@@ -43,7 +44,7 @@ int main(int argc, char **argv) {
                     for(auto action:shortcuts::commands(first))if(action->property("commandId")=="save")action->trigger();
                     QFile diskA(QDir(root).filePath("DESIGN.md")),diskB(target->filePath("DESIGN.md"));
                     if(!diskA.open(QIODevice::ReadOnly)||!diskB.open(QIODevice::ReadOnly)||!diskA.readAll().contains("project A draft")||diskB.readAll().contains("project B draft")||a->code->isModified()||!b->code->isModified()){app.exit(33);return;}diskA.close();diskB.close();
-                    QMessageBox::StandardButton answer=QMessageBox::Cancel;int prompts=0;QTimer prompt;QObject::connect(&prompt,&QTimer::timeout,&app,[&]{if(auto box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){++prompts;box->button(answer)->click();}});prompt.start(20);
+                    QMessageBox::StandardButton answer=QMessageBox::Cancel;int prompts=0;QTimer prompt;QObject::connect(&prompt,&QTimer::timeout,&app,[&]{if(auto box=dynamic_cast<dialogui::Prompt*>(QApplication::activeModalWidget())){++prompts;box->button(answer)->click();}});prompt.start(20);
                     if(host.closeProject(1)||prompts!=1||host.projectCount()!=2||!b->code->isModified()){app.exit(34);return;}prompt.stop();
                     answer=QMessageBox::Save;prompt.start(20);bool closed=host.closeProject(1);prompt.stop();
                     QFile savedB(target->filePath("DESIGN.md"));if(!savedB.open(QIODevice::ReadOnly)||!savedB.readAll().contains("project B draft")||!closed||prompts!=2||host.projectCount()!=1||host.currentProject()!=first){app.exit(35);return;}savedB.close();
@@ -91,7 +92,7 @@ int main(int argc, char **argv) {
                 QFile beforeFile(QDir(root).filePath("DESIGN.md"));if(!beforeFile.open(QIODevice::ReadOnly)){app.exit(26);return;}auto before=beforeFile.readAll();beforeFile.close();
                 auto title=w.projectTitle->text();editor->code->append("\nunsaved switch guard\n");
                 QTemporaryDir target;QMessageBox::StandardButton answer=QMessageBox::Cancel;int prompts=0;QTimer prompt;
-                QObject::connect(&prompt,&QTimer::timeout,&app,[&]{if(auto box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){++prompts;box->button(answer)->click();}});prompt.start(20);
+                QObject::connect(&prompt,&QTimer::timeout,&app,[&]{if(auto box=dynamic_cast<dialogui::Prompt*>(QApplication::activeModalWidget())){++prompts;box->button(answer)->click();}});prompt.start(20);
                 w.projectMenu->openRequested(target.path());prompt.stop();
                 QFile unchanged(QDir(root).filePath("DESIGN.md"));if(!unchanged.open(QIODevice::ReadOnly)){app.exit(26);return;}
                 if(prompts!=1||w.projectTitle->text()!=title||!editor->code->isModified()||unchanged.readAll()!=before||!recentprojects::same(recentprojects::paths().first(),root)){app.exit(24);return;}unchanged.close();

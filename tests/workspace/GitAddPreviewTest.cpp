@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "../support/Modal.h"
 #include "appearance.h"
 #include "gitactions.h"
@@ -38,6 +39,12 @@ int main(int argc, char **argv) {
     auto review = [&](QStringList expected, bool accept, std::function<void()> change = {}) {
         whenModal("gitAddPreview", [&, expected, accept, change] {
             auto dialog = QApplication::activeModalWidget();
+            auto cancel = dialog->findChild<QPushButton *>("dialogCancel");
+            auto submit = dialog->findChild<QPushButton *>("gitAddConfirm");
+            check(cancel && submit && cancel->isDefault() && submit->x() - cancel->geometry().right() == 9 &&
+                      dialog->width() - submit->geometry().right() == 21 &&
+                      dialog->height() - submit->geometry().bottom() == 21,
+                  "preview shares confirmation geometry and order");
             auto actual = names(dialog);
             actual.sort();
             auto sorted = expected;
@@ -87,8 +94,8 @@ int main(int argc, char **argv) {
         bool changedWarning = false;
         QTimer warnings;
         QObject::connect(&warnings, &QTimer::timeout, &app, [&] {
-            if (auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
-                check(box->text().contains("列表已变化"), "changed list warning");
+            if (auto box = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget())) {
+                check(box->findChild<QLabel *>("dialogQuestion")->text().contains("列表已变化"), "changed list warning");
                 changedWarning = true;
                 box->accept();
             }
@@ -109,9 +116,9 @@ int main(int argc, char **argv) {
         check(git(root.path(), {"ls-files", "-z"}).contains("folder/literal [1]\nfile.txt"),
               "tracked deletion not staged");
         before = indexState();
-        whenModal("QMessageBox", [] {
-            auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-            check(box && box->text().contains("没有尚未跟踪的新文件"), "explain empty new-file list");
+        whenModal("dialogPrompt", [] {
+            auto box = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget());
+            check(box && box->findChild<QLabel *>("dialogQuestion")->text().contains("没有尚未跟踪的新文件"), "explain empty new-file list");
             box->accept();
         });
         check(!gitui::stagePath(nullptr, root.path(), "folder") && indexState() == before,

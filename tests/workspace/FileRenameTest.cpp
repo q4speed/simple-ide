@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "changelists.h"
 #include "configstore.h"
 #include "projectwindow_p.h"
@@ -116,7 +117,8 @@ int main(int argc, char **argv) {
                 if (auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
                     seen = dialog->objectName() == "renameProjectPathDialog";
                     dialog->findChild<QLineEdit *>("renameProjectName")->setText(name);
-                    if (argc > 1) dialog->grab().save(QString::fromLocal8Bit(argv[1]));
+                    if (argc > 1)
+                        dialog->grab().save(QString::fromLocal8Bit(argv[1]));
                     dialog->accept();
                 }
             });
@@ -133,10 +135,11 @@ int main(int argc, char **argv) {
         rename("folder", "renamed");
         auto migrated = configs.load();
         check(migrated.configs.size() == 3 && migrated.configs[0].cwd == "renamed/nested" &&
-              migrated.configs[0].options["target"] == "renamed/nested/item.py" &&
-              migrated.configs[0].arguments == local.arguments &&
-              migrated.configs[1].options["target"] == "folder-other/demo.py" &&
-              read(configs.projectFile()) == teamBytes, "migrate local paths only");
+                  migrated.configs[0].options["target"] == "renamed/nested/item.py" &&
+                  migrated.configs[0].arguments == local.arguments &&
+                  migrated.configs[1].options["target"] == "folder-other/demo.py" &&
+                  read(configs.projectFile()) == teamBytes,
+              "migrate local paths only");
         check(QFileInfo::exists(root.filePath("renamed/nested/item.py")) &&
                   !QFileInfo::exists(root.filePath("folder")),
               "rename directory including children");
@@ -177,6 +180,52 @@ int main(int argc, char **argv) {
                   return false;
               }),
               "tree converges to renamed path after async scan");
+        const QString target = "renamed/nested/entry.md";
+        check(!documents::trashFile(workspaceRoot, "renamed").isEmpty() &&
+                  !documents::trashFile(workspaceRoot, "../outside").isEmpty(),
+              "file deletion rejects directories and non-project paths");
+        std::unique_ptr<QMenu> menu(w.createProjectMenu(target));
+        auto remove = menu->findChild<QAction *>("deleteProjectFile");
+        check(remove && remove->isEnabled(), "file context menu offers delete");
+        w.tree->setCurrentItem(treeItem(target));
+        auto respond = [&](auto trigger, bool accept, bool dirty = false) {
+            bool seen = false;
+            QTimer timer;
+            QObject::connect(&timer, &QTimer::timeout, &w, [&] {
+                auto box = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget());
+                if (!box)
+                    return;
+                if (dirty) {
+                    seen = box->findChild<QLabel *>("dialogQuestion")->text().contains("未保存");
+                } else if (box->objectName() == "deleteProjectFileDialog") {
+                    seen = box->findChild<QLabel *>("dialogQuestion")->text().contains(target) && box->button(QMessageBox::Cancel)->isDefault() &&
+                           box->button(QMessageBox::Cancel)->text() == "取消";
+                    if (accept && seen) {
+                        for (auto button : box->findChildren<QPushButton *>())
+                            if (button == box->button(QMessageBox::Ok) && button->text() == "确认") {
+                                button->click();
+                                return;
+                            }
+                    }
+                }
+                box->reject();
+            });
+            timer.start(10);
+            trigger();
+            check(seen, "delete prompts with path and safe default or blocks a dirty buffer");
+        };
+        respond([&] { QTest::keyClick(w.tree, Qt::Key_Backspace); }, false);
+        respond([&] { QTest::keyClick(w.tree, Qt::Key_Delete); }, false);
+        check(QFileInfo::exists(root.filePath(target)) && w.tabs->indexOf(editor) >= 0,
+              "cancel keeps file and tab");
+        QTest::keyClicks(editor->code, "x");
+        respond([&] { remove->trigger(); }, false, true);
+        check(editor->code->isModified() && QFileInfo::exists(root.filePath(target)), "preserve draft");
+        editor->code->undo();
+        check(!editor->code->isModified(), "undo restores clean file");
+        respond([&] { remove->trigger(); }, true);
+        check(!QFileInfo::exists(root.filePath(target)) && !treeItem(target) && w.tabs->indexOf(editor) < 0,
+              "confirmed deletion removes file, tree node and clean tab");
         w.close();
     } catch (const std::exception &error) {
         qCritical() << error.what();

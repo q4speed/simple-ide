@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "layoutstate.h"
 #include "editorareafocus.h"
 #include "terminalview.h"
@@ -263,7 +264,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     auto chooseFont = fonts->addAction("设置字号…", this, [this, changeFont] {
         bool ok = false;
         auto n =
-            QInputDialog::getInt(this, "字号", "界面和代码字号（pt）", appearance::points(), 10, 32, 1, &ok);
+            dialogui::getInt(this, "字号", "界面和代码字号（pt）", appearance::points(), 10, 32, 1, &ok);
         if (ok)
             changeFont(n);
     });
@@ -275,7 +276,9 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     auto left = new QWidget;
     auto l = new QVBoxLayout(left);
     l->setContentsMargins(0, 0, 0, 0);
-    tree = new ProjectTree;
+    auto projectTree = new ProjectTree;
+    projectTree->deleteRequested = [this](const QString &path) { deleteProjectFile(path); };
+    tree = projectTree;
     fileTree = new ProjectFileTree(tree);
     tree->setHeaderHidden(true);
     tree->setFrameShape(QFrame::NoFrame);
@@ -290,7 +293,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     searchDialog->setWindowTitle("在文件中查找");
     searchDialog->resize(780, 550);
     auto searchLayout = new QVBoxLayout(searchDialog);
-    searchLayout->setContentsMargins(6, 6, 6, 6);
+    dialogui::arrange(searchLayout);
     searchLayout->addWidget(searchPanel);
     h->addWidget(left);
     searchPanel->scope = [this] {
@@ -559,7 +562,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
         if (!active())
             return;
         bool ok;
-        auto row = QInputDialog::getInt(this, "跳到行", "行号", 1, 1, active()->code->lines(), 1, &ok);
+        auto row = dialogui::getInt(this, "跳到行", "行号", 1, 1, active()->code->lines(), 1, &ok);
         if (ok) {
             active()->code->setCursorPosition(row - 1, 0);
             active()->code->ensureLineVisible(row - 1);
@@ -573,10 +576,10 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
             return;
         bool ok = false;
         auto needle =
-            QInputDialog::getText(this, "替换", "查找", QLineEdit::Normal, e->code->selectedText(), &ok);
+            dialogui::getText(this, "替换", "查找", QLineEdit::Normal, e->code->selectedText(), &ok);
         if (!ok || needle.isEmpty())
             return;
-        auto replacement = QInputDialog::getText(this, "替换", "替换为", QLineEdit::Normal, {}, &ok);
+        auto replacement = dialogui::getText(this, "替换", "替换为", QLineEdit::Normal, {}, &ok);
         if (ok && e->code->findFirst(needle, false, false, false, true))
             e->code->replace(replacement);
     });
@@ -587,6 +590,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
         picker.setWindowTitle("快速打开文件");
         picker.resize(540, 400);
         QVBoxLayout layout(&picker);
+        dialogui::arrange(&layout);
         QLineEdit input;
         input.setPlaceholderText("输入文件名或路径");
         QListWidget list;

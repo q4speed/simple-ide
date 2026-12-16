@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
+#include "../support/Modal.h"
 #include "projectwindow_p.h"
 #include <QtTest>
 #include <stdexcept>
@@ -35,7 +37,29 @@ int main(int argc, char **argv) {
         check(!ignored, "discard read after cancel");
         auto accepted = background::read(&window, "read", [] { return 7; });
         check(accepted && *accepted == 7, "normal completion delivers read");
+        const auto draftPath = draftFile(QDir(root.path()).canonicalPath(), "code.py");
+        check(storeDraft(draftPath, {"value = 1\n", "unsaved"}), "create recovery copy");
+        whenModal("dialogPrompt", [] {
+            auto prompt = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget());
+            check(prompt && prompt->button(QMessageBox::Cancel)->isDefault(),
+                  "draft recovery defaults to cancel");
+            auto discard = prompt->button(QMessageBox::Discard);
+            auto cancel = prompt->button(QMessageBox::Cancel);
+            auto restore = prompt->button(QMessageBox::Yes);
+            check(discard->x() < cancel->x() && cancel->x() < restore->x(),
+                  "secondary, cancel, primary order");
+            QTest::keyClick(prompt, Qt::Key_Escape);
+        });
         window.open("code.py");
+        check(window.tabs->count() == 0 && restoreDraft(draftPath) &&
+                  restoreDraft(draftPath)->text == "unsaved",
+              "escape keeps the recovery copy and cancels open");
+        whenModal("dialogPrompt", [] {
+            auto prompt = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget());
+            prompt->button(QMessageBox::Discard)->click();
+        });
+        window.open("code.py");
+        check(!restoreDraft(draftPath), "only explicit discard removes recovery copy");
         auto editor = static_cast<Editor *>(window.tabs->currentWidget());
         check(editor && !editor->code->isReadOnly(), "valid document editable");
         QTest::qWait(500);
@@ -69,7 +93,7 @@ int main(int argc, char **argv) {
         QTimer responder;
         int prompts = 0;
         QObject::connect(&responder, &QTimer::timeout, [&] {
-            if (auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            if (auto box = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget()))
                 box->button(++prompts == 2 ? QMessageBox::Cancel : QMessageBox::Discard)->click();
         });
         responder.start(20);

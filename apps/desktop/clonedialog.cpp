@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "gitui.h"
 #include "clonerequest.h"
 #include "theme.h"
@@ -26,7 +27,7 @@ public:
     explicit CloneDialog(QWidget* parent):QDialog(parent){
         setObjectName("cloneDialog");setWindowTitle("clone");resize(700,330);setMinimumWidth(600);
         QSettings settings;base=settings.value("clone/parent").toString();if(!QFileInfo(base).isDir()){auto workspace=settings.value("workspace").toString();base=QFileInfo(workspace).isDir()?QFileInfo(workspace).dir().absolutePath():QDir::homePath();}
-        auto outer=new QVBoxLayout(this);outer->setContentsMargins(24,22,24,18);outer->setSpacing(18);inputs=new QWidget;auto form=new QFormLayout(inputs);form->setContentsMargins(0,0,0,0);form->setHorizontalSpacing(18);form->setVerticalSpacing(16);
+        auto outer=new QVBoxLayout(this);dialogui::arrange(outer);inputs=new QWidget;auto form=new QFormLayout(inputs);form->setContentsMargins(0,0,0,0);form->setHorizontalSpacing(18);form->setVerticalSpacing(16);
         auto kind=new QLabel("Git");form->addRow("Version control",kind);
         url=new QComboBox;url->setObjectName("cloneUrl");url->setEditable(true);url->setInsertPolicy(QComboBox::NoInsert);url->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);url->setMinimumContentsLength(28);url->addItems(settings.value("clone/urls").toStringList());url->setCurrentIndex(-1);url->lineEdit()->setPlaceholderText("https://host/group/repo.git 或 git@host:group/repo.git");url->lineEdit()->setClearButtonEnabled(true);form->addRow("URL",url);
         auto target=new QWidget;auto targetRow=new QHBoxLayout(target);targetRow->setContentsMargins(0,0,0,0);targetRow->setSpacing(6);directory=new QLineEdit;directory->setObjectName("cloneDirectory");directory->setToolTip("clone 后项目的完整目录路径，可手动修改");targetRow->addWidget(directory,1);
@@ -35,8 +36,11 @@ public:
         shallow=new QCheckBox("Shallow clone");shallow->setObjectName("cloneShallow");shallow->setToolTip("使用 --depth，仅下载指定深度的历史；默认完整 clone。");row->addWidget(shallow);
         depth=new QSpinBox;depth->setObjectName("cloneDepth");depth->setRange(1,1000000);depth->setValue(1);depth->setMaximumWidth(110);row->addWidget(depth);row->addWidget(new QLabel("commits"));row->addStretch();form->addRow("",options);
         outer->addWidget(inputs);validation=new QLabel;validation->setObjectName("cloneValidation");validation->setProperty("role","muted");validation->setWordWrap(true);outer->addWidget(validation);outer->addStretch();
-        auto buttons=new QDialogButtonBox;cancel=buttons->addButton("Cancel",QDialogButtonBox::RejectRole);submit=buttons->addButton("clone",QDialogButtonBox::AcceptRole);submit->setObjectName("cloneSubmit");submit->setProperty("primary",true);submit->setDefault(true);outer->addWidget(buttons);
-        connect(cancel,&QPushButton::clicked,this,&CloneDialog::reject);connect(submit,&QPushButton::clicked,this,[this]{start();});
+        auto buttons = dialogui::actions(*this, outer, "clone", "cloneSubmit");
+        cancel = buttons.cancel;
+        submit = buttons.primary;
+        submit->setDefault(true);
+        connect(submit,&QPushButton::clicked,this,[this]{start();});
         connect(url,&QComboBox::currentTextChanged,this,[this]{update();});connect(directory,&QLineEdit::textEdited,this,[this]{manual=true;update();});connect(shallow,&QCheckBox::toggled,this,[this]{update();});
         connect(browse,&QToolButton::clicked,this,[this]{auto folder=QFileDialog::getExistingDirectory(this,"选择存放项目的父目录",QFileInfo(directory->text()).dir().absolutePath());if(folder.isEmpty())return;base=folder;manual=false;update();});
         update();url->setFocus();

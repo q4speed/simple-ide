@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "runcontroller.h"
 #include "activityicons.h"
 #include "configstore.h"
@@ -58,7 +59,7 @@ struct RunController::Impl {
             if (!out.plan.error.isEmpty()) {
                 systemmessages::center().publish("Run", out.config.name, systemmessages::State::Error,
                                                  out.plan.error, root);
-                QMessageBox::warning(owner, "Run / Debug", out.plan.error);
+                dialogui::notice(owner, "Run / Debug", out.plan.error);
                 return;
             }
             rememberSelection();

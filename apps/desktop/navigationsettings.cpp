@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "codenavigation.h"
 #include "theme.h"
 void CodeNavigation::configure() {
@@ -7,8 +8,7 @@ void CodeNavigation::configure() {
     dialog.setWindowTitle("语言服务");
     dialog.resize(760, 540);
     auto layout = new QVBoxLayout(&dialog);
-    layout->setContentsMargins(22, 20, 22, 18);
-    layout->setSpacing(14);
+    dialogui::arrange(layout);
     auto description = new QLabel("按需启动，空闲 2 分钟退出。程序支持命令名或完整路径。");
     description->setWordWrap(true);
     layout->addWidget(description);
@@ -66,11 +66,7 @@ void CodeNavigation::configure() {
         rows << Row{profile.id, enabled, program, arguments};
         tabs->addTab(page, profile.name);
     }
-    auto buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
-    layout->addWidget(buttons);
-    buttons->button(QDialogButtonBox::Save)->setProperty("primary", true);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    dialogui::footer(dialog, layout, "dialogPrimary", "保存", true);
     if (dialog.exec() == QDialog::Accepted) {
         for (auto it = fields.cbegin(); it != fields.cend(); ++it)
             QSettings().setValue(it.key(), it.value()->text().trimmed());

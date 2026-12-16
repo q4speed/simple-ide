@@ -31,5 +31,6 @@ struct RenameResult {
     bool changed = false;
 };
 QString renamedPath(const QString &path, const QString &before, const QString &after);
+QString trashFile(const QString &root, const QString &relative);
 RenameResult renamePath(const QString &root, const QString &relative, const QString &name);
 } // namespace documents

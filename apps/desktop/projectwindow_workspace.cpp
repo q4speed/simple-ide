@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "projectwindow_p.h"
 
 void ProjectWindow::showProjectContext(const QString &path, const QPoint &position) {
@@ -24,6 +25,12 @@ QMenu *ProjectWindow::createProjectMenu(const QString &path) {
     if (!directory)
         menu->addAction("打开", this, [this, path] { open(path); });
     add("renamePath");
+    if (!directory) {
+        auto remove = menu->addAction("删除…", this, [this, path] { deleteProjectFile(path); });
+        remove->setObjectName("deleteProjectFile");
+        remove->setToolTip("确认后移到系统回收站（Backspace / Delete）");
+        remove->setEnabled(!QFileInfo(QDir(ws->root).filePath(path)).isSymLink());
+    }
     add("projectSearch");
     menu->addSeparator();
     add("copyRelativePath");
@@ -114,7 +121,7 @@ void ProjectWindow::switchProject(const QString &path) {
         return;
     if (!QFileInfo(path).isDir()) {
         message("项目目录不存在：" + path, systemmessages::State::Warning);
-        QMessageBox::warning(this, "打开项目", "项目目录不存在，可能已被移动或删除。\n" + path);
+        dialogui::notice(this, "打开项目", "项目目录不存在，可能已被移动或删除。\n" + path);
         return;
     }
     if (!canClose())

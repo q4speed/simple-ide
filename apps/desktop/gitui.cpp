@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "gitui.h"
 #include "appearance.h"
 #include "gitquery.h"
@@ -16,7 +17,7 @@ Result operation(QWidget *parent, QString root, QString title, QStringList args,
     } progress(parent);
     progress.setObjectName("gitOperation");progress.setWindowTitle("Git · "+title);progress.resize(680,360);
     progress.setWindowModality(Qt::WindowModal);
-    QVBoxLayout layout(&progress);layout.setContentsMargins(20,16,20,16);layout.setSpacing(12);
+    QVBoxLayout layout(&progress);dialogui::arrange(&layout);
     QLabel heading(title+" · 执行中");heading.setObjectName("gitOperationStatus");layout.addWidget(&heading);
     QProgressBar busy;busy.setObjectName("gitOperationProgress");busy.setRange(0,0);busy.setTextVisible(false);busy.setMaximumHeight(7);layout.addWidget(&busy);
     QLabel location(root);location.setWordWrap(true);location.setProperty("role","muted");location.setTextInteractionFlags(Qt::TextSelectableByMouse);layout.addWidget(&location);
@@ -58,16 +59,17 @@ Result operation(QWidget *parent, QString root, QString title, QStringList args,
     if(canceled)systemmessages::center().append(id,"取消仅表示停止等待或执行，不保证远端或本地操作已撤销，请核对 git status / log 与远端状态。\n");
     systemmessages::center().finish(id,state,r.code);
     if(r.code&&!canceled){
-        QMessageBox error(QMessageBox::Warning,title+" · 失败","Git 操作失败，详情已记录到系统消息。",QMessageBox::Ok,parent);
-        error.setObjectName("gitOperationError");error.setOption(QMessageBox::Option::DontUseNativeDialog);
-        error.setInformativeText(QString::fromUtf8(r.err).trimmed().right(1600));error.setDetailedText("$ git "+displayArgs.join(' ')+"\n\n"+QString::fromUtf8(r.out)+QString::fromUtf8(r.err));error.exec();
+        dialogui::Prompt error(parent,title+" · 失败","Git 操作失败，详情已记录到系统消息。",
+                                QString::fromUtf8(r.err).trimmed().right(600));
+        error.setObjectName("gitOperationError");
+        error.setDetailedText("$ git "+displayArgs.join(' ')+"\n\n"+QString::fromUtf8(r.out)+QString::fromUtf8(r.err));error.notify();
     }
     return r;
 }
 QString repo(QWidget *parent, QString root) {
     auto r = query(root, {"rev-parse", "--show-toplevel"});
     if (r.code) {
-        QMessageBox::information(parent, "Git",
+        dialogui::notice(parent, "Git",
                                  "当前目录没有可用的 Git 仓库。可从“文件 → clone”打开远程项目。");
         return {};
     }
@@ -83,12 +85,12 @@ bool gitui::pull(QWidget *parent, const QString &root) {
         return false;
     auto upstream = query(dir, {"rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"});
     if (upstream.code) {
-        QMessageBox::information(parent, "pull",
+        dialogui::notice(parent, "pull",
                                  "当前分支未配置 upstream，请先通过 push 设置，或 clone 已有远程仓库。");
         return false;
     }
     auto r = operation(parent, dir, "pull " + upstream.text(), {"pull", "--ff-only"});
     if (!r.code)
-        QMessageBox::information(parent, "pull", r.text());
+        dialogui::notice(parent, "pull", r.text());
     return !r.code;
 }

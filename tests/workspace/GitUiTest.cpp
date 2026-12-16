@@ -1,3 +1,4 @@
+#include "dialogui.h"
 #include "gitui.h"
 #include "gitlogactions.h"
 #include "../support/Modal.h"
@@ -66,7 +67,7 @@ int main(int argc, char **argv) {
                 field->setText("IDE Author");
                 field->setModified(true);
             }
-        dlg->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+        dlg->findChild<QPushButton *>("dialogPrimary")->click();
     });
     workbench::settings(&owner, gitui::settingsPage(root), [](int) {});
     if (git(root, {"config", "--local", "user.name"}) != "IDE Author")
@@ -130,13 +131,13 @@ int main(int argc, char **argv) {
     }
     auto answerConflict = [&](bool replace, QString expected) {
         QTimer::singleShot(0, &app, [replace, expected] {
-            auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-            if (!box || box->objectName() != "shortcutConflict" || !box->informativeText().contains(expected))
+            auto box = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget());
+            if (!box || box->objectName() != "shortcutConflict" || !box->findChild<QLabel *>("dialogEffect")->text().contains(expected))
                 throw std::runtime_error("missing conflict prompt or command name");
             if (!qEnvironmentVariable("SHORTCUT_CONFLICT_SCREENSHOT").isEmpty())
                 box->grab().save(qEnvironmentVariable("SHORTCUT_CONFLICT_SCREENSHOT"));
-            for (auto button : box->buttons())
-                if (button->text() == (replace ? "替换绑定" : "取消")) {
+            for (auto button : box->findChildren<QPushButton *>())
+                if (button->text() == (replace ? "确认" : "取消")) {
                     button->click();
                     return;
                 }
@@ -236,7 +237,7 @@ int main(int argc, char **argv) {
         if (!dialog)
             return;
         if (dialog->objectName() == "gitPush") {
-            for (auto button : dialog->findChild<QDialogButtonBox *>()->buttons())
+            for (auto button : dialog->findChildren<QPushButton *>())
                 if (button->text() == "push" && button->isEnabled()) {
                     button->click();
                     phase = 3;
@@ -267,7 +268,7 @@ int main(int argc, char **argv) {
                 if (builder->findChild<QPlainTextEdit *>("commitMessagePreview")->toPlainText() !=
                     "fix(ui): from IDE\n\nDetails\n\nCloses #123")
                     throw std::runtime_error("generated preview mismatch");
-                builder->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+                builder->findChild<QPushButton *>("dialogPrimary")->click();
             });
             dialog->findChild<QToolButton *>("commitCompose")->click();
         } else if (phase == 1) {
@@ -288,7 +289,7 @@ int main(int argc, char **argv) {
         return 25;
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, &app, [] {
-        if (auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+        if (auto box = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget()))
             box->accept();
     });
     timer.start(20);
@@ -336,7 +337,7 @@ int main(int argc, char **argv) {
                 if (submit->isEnabled())
                     throw std::runtime_error("must explicitly select paths");
                 list->item(0)->setCheckState(Qt::Checked);
-            } else if (submit->text() != op + " --continue")
+            } else if (!dlg->windowTitle().contains(op + " --continue") || submit->text() != "确认")
                 throw std::runtime_error("continue command");
             submit->click();
         });

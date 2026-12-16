@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include "dialogui.h"
 #include <QtWidgets>
 #include "menuhelp.h"
 #include <algorithm>
@@ -101,17 +102,17 @@ class SettingsEditor final : public QWidget {
             }
         }
         if(!names.isEmpty()){
-            QMessageBox prompt(QMessageBox::Question,"快捷键冲突",
-                QString("%1 已用于以下操作：").arg(key.toString(QKeySequence::NativeText)),QMessageBox::NoButton,this);
+            auto visibleNames = names.mid(0, 8);
+            if (names.size() > 8)
+                visibleNames << QString("另有 %1 项，请展开详情查看。").arg(names.size() - 8);
+            dialogui::Prompt prompt(
+                this, "快捷键冲突",
+                QString("确认将 %1 绑定到“%2”吗？").arg(key.toString(QKeySequence::NativeText), target),
+                "保存设置后，将移除以下操作的冲突绑定，其他快捷键不变。\n" + visibleNames.join('\n'));
             prompt.setObjectName("shortcutConflict");
-            prompt.setOption(QMessageBox::Option::DontUseNativeDialog);
-            auto visibleNames=names.mid(0,8);
-            if(names.size()>8){visibleNames<<QString("另有 %1 项，请展开详情查看。").arg(names.size()-8);prompt.setDetailedText(names.join('\n'));}
-            prompt.setInformativeText(visibleNames.join('\n')+QString("\n\n是否移除这些冲突绑定，改为绑定“%1”？\n其他未冲突的快捷键会保留，点击设置中的“保存”后生效。").arg(target));
-            auto replace=prompt.addButton("替换绑定",QMessageBox::AcceptRole);replace->setProperty("primary",true);
-            auto cancel=prompt.addButton("取消",QMessageBox::RejectRole);prompt.setDefaultButton(cancel);prompt.setEscapeButton(cancel);
-            prompt.exec();
-            if(prompt.clickedButton()!=replace){
+            if (names.size() > 8)
+                prompt.setDetailedText(names.join('\n'));
+            if (!prompt.confirmed()) {
                 QSignalBlocker blocker(changed);changed->setKeySequence(acceptedKeys.value(changed));return false;
             }
             for(auto input:matches){QSignalBlocker blocker(input);input->clear();acceptedKeys[input]={};}

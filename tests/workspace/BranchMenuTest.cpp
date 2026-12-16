@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "../support/Modal.h"
 #include "appearance.h"
 #include "gitactions.h"
@@ -36,7 +37,7 @@ int main(int argc, char **argv) {
     QTimer dismiss;
     int messages = 0;
     QObject::connect(&dismiss, &QTimer::timeout, &app, [&] {
-        if (auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+        if (auto box = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget()))
             if (box->objectName() != "gitDeleteBranch") {
                 ++messages;
                 box->accept();
@@ -53,9 +54,9 @@ int main(int argc, char **argv) {
     };
     auto answer = [&](QMessageBox::StandardButton choice, std::function<void()> change = {}) {
         whenModal("gitDeleteBranch", [&, choice, change] {
-            auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-            check(box && box->button(QMessageBox::Yes)->text() == "确认", "explicit delete action");
-            check(box->defaultButton() == box->button(QMessageBox::Cancel), "delete defaults to cancel");
+            auto box = dynamic_cast<dialogui::Prompt *>(QApplication::activeModalWidget());
+            check(box && box->button(QMessageBox::Ok)->text() == "确认", "explicit delete action");
+            check(box->button(QMessageBox::Cancel)->isDefault(), "delete defaults to cancel");
             if (change)
                 change();
             box->button(choice)->click();
@@ -75,7 +76,7 @@ int main(int argc, char **argv) {
         answer(QMessageBox::Cancel);
         check(!gitui::deleteBranch(nullptr, root.path(), branch("cancel-delete")), "cancel deletion");
         check(git(root.path(), {"rev-parse", "refs/heads/cancel-delete"}) == base, "cancel preserves branch");
-        answer(QMessageBox::Yes);
+        answer(QMessageBox::Ok);
         check(gitui::deleteBranch(nullptr, root.path(), branch("merged")), "delete merged branch");
         check(gitprocess::execute(root.path(), {"show-ref", "--verify", "refs/heads/merged"}).code != 0,
               "branch ref removed");
@@ -85,13 +86,13 @@ int main(int argc, char **argv) {
         git(root.path(), {"commit", "-m", "feature"});
         auto tip = git(root.path(), {"rev-parse", "HEAD"});
         git(root.path(), {"switch", "main"});
-        answer(QMessageBox::Yes);
+        answer(QMessageBox::Ok);
         check(!gitui::deleteBranch(nullptr, root.path(), branch("unmerged")),
               "unmerged branch is never force deleted");
         check(git(root.path(), {"rev-parse", "refs/heads/unmerged"}) == tip,
               "unmerged work remains recoverable");
         git(root.path(), {"branch", "race"});
-        answer(QMessageBox::Yes,
+        answer(QMessageBox::Ok,
                [&] { git(root.path(), {"update-ref", "refs/heads/race", QString::fromLatin1(tip)}); });
         check(!gitui::deleteBranch(nullptr, root.path(), branch("race")),
               "branch moved during confirmation is retained");
@@ -198,18 +199,18 @@ int main(int argc, char **argv) {
         check(menu.findChildren<QMenu *>("gitBranchActions").size() == count,
               "refresh releases old branch submenus");
         menu.close();
-        whenModal("QInputDialog", [] {
-            auto input = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
-            input->setTextValue("created-from-menu");
+        whenModal("inputDialog", [] {
+            auto input = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            input->findChild<QLineEdit *>()->setText("created-from-menu");
             input->accept();
         });
         create.trigger();
         check(git(root.path(), {"branch", "--show-current"}) == "created-from-menu",
               "create action switches to new branch");
         auto fromInput = [&](QString name) {
-            whenModal("QInputDialog", [name] {
-                auto input = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
-                input->setTextValue(name);
+            whenModal("inputDialog", [name] {
+                auto input = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                input->findChild<QLineEdit *>()->setText(name);
                 input->accept();
             });
         };

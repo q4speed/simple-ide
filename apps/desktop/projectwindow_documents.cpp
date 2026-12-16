@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "dialogui.h"
 #include "imagepreview.h"
 #include "projectwindow_p.h"
 #include "terminalview.h"
@@ -6,14 +7,10 @@ bool ProjectWindow::confirmProjectClose() {
     if (!canClose())
         return false;
     if (hasRunningTasks()) {
-        QMessageBox prompt(QMessageBox::Question, "关闭项目",
-                           "确认关闭此项目吗？\n此项目正在运行的程序、调试会话和扩展任务将停止。",
-                           QMessageBox::Yes | QMessageBox::Cancel, this);
-        prompt.button(QMessageBox::Yes)->setText("关闭项目");
-        prompt.button(QMessageBox::Cancel)->setText("取消");
-        prompt.setDefaultButton(QMessageBox::Cancel);
-        prompt.setEscapeButton(QMessageBox::Cancel);
-        return prompt.exec() == QMessageBox::Yes && closeStillValid();
+        dialogui::Prompt prompt(this, "关闭项目",
+                                    "确认关闭项目“" + QFileInfo(ws->root).fileName() + "”吗？",
+                                    "此项目正在运行的程序、调试会话和扩展任务将停止。其他项目不受影响。");
+        return prompt.confirmed() && closeStillValid();
     }
     return true;
 }
@@ -196,14 +193,19 @@ void ProjectWindow::open(const QString &path) {
             message("草稿恢复副本写入失败", systemmessages::State::Error);
     });
     if (auto draft = restoreDraft(backup); draft && !deleted && decoded.format.utf8) {
-        auto reply = QMessageBox::question(this, "恢复编辑", "恢复上次未保存的草稿？",
-                                           QMessageBox::Yes | QMessageBox::No);
+        dialogui::Prompt prompt(this, "恢复草稿", "恢复“" + path + "”上次未保存的草稿吗？",
+                                    "恢复后可以继续编辑。放弃草稿将删除恢复副本。");
+        const auto reply = prompt.choose(QMessageBox::Yes, "恢复草稿", QMessageBox::Discard, "放弃草稿");
         if (reply == QMessageBox::Yes) {
             docs[e].disk = draft->base;
             e->code->setText(draft->text);
             e->code->setModified(true);
-        } else
+        } else if (reply == QMessageBox::Discard) {
             QFile::remove(backup);
+        } else {
+            static_cast<EditorTabs *>(tabs)->closePage(e);
+            return;
+        }
     }
     baseline(e);
 }
@@ -232,15 +234,9 @@ bool ProjectWindow::saveGitDrafts(const QString &operation, const QString &path)
             pending << editor;
     if (pending.isEmpty())
         return true;
-    QMessageBox prompt(QMessageBox::Question, operation,
-                       QString("有 %1 个文件尚未保存。保存后继续%2？").arg(pending.size()).arg(operation),
-                       QMessageBox::NoButton, this);
-    prompt.setOption(QMessageBox::Option::DontUseNativeDialog);
-    auto yes = prompt.addButton("保存并继续", QMessageBox::AcceptRole);
-    auto cancel = prompt.addButton("取消", QMessageBox::RejectRole);
-    prompt.setDefaultButton(cancel);
-    prompt.exec();
-    if (prompt.clickedButton() != yes)
+    dialogui::Prompt prompt(this, operation, "确认保存更改并执行 " + operation + " 吗？",
+                                QString("将先保存 %1 个文件。保存失败时不会执行后续操作。").arg(pending.size()));
+    if (!prompt.confirmed())
         return false;
     for (auto editor : pending)
         if (!save(editor))
@@ -313,17 +309,18 @@ bool ProjectWindow::save(Editor *e) {
         f.close();
     }
     if (exists != d.existed || current != d.disk) {
-        QMessageBox box(QMessageBox::Warning, "磁盘版本已变化", "外部程序修改了 " + d.path,
-                        QMessageBox::Cancel, this);
-        box.setDetailedText("当前磁盘内容：\n" + readText(current));
-        auto copy = box.addButton("另存草稿", QMessageBox::ActionRole);
-        auto over = box.addButton("覆盖此版本", QMessageBox::DestructiveRole);
-        box.exec();
-        if (box.clickedButton() == copy) {
+        dialogui::Prompt box(this, "磁盘版本已变化", "如何保存“" + d.path + "”的更改？",
+                                 exists ? "磁盘内容已变化。覆盖将替换磁盘上的版本。" :
+                                          "磁盘上的文件已删除。保存到原路径将重新创建文件。");
+        if (exists)
+            box.setDetailedText("当前磁盘内容：\n" + readText(current));
+        auto choice = box.choose(QMessageBox::Save, "另存草稿", QMessageBox::Discard,
+                                 exists ? "覆盖磁盘版本" : "重新创建");
+        if (choice == QMessageBox::Save) {
             path = QFileDialog::getSaveFileName(this, "另存草稿", path + ".copy");
             if (path.isEmpty())
                 return false;
-        } else if (box.clickedButton() != over)
+        } else if (choice != QMessageBox::Discard)
             return false;
         else {
             QFile verify(path);
@@ -341,7 +338,7 @@ bool ProjectWindow::save(Editor *e) {
     if (result.status != documents::WriteStatus::Saved) {
         systemmessages::center().publish("文件", "保存失败", systemmessages::State::Error,
                                          d.path + "\n" + result.error, ws->root);
-        QMessageBox::warning(this, "保存失败", result.error);
+        dialogui::notice(this, "保存失败", result.error);
         return false;
     }
     if (path == ws->root + "/" + d.path) {
@@ -365,8 +362,9 @@ bool ProjectWindow::confirm(Editor *e, bool defer) {
     if (!e || !e->code->isModified())
         return true;
     const auto revision = docs.value(e).revision;
-    auto r = QMessageBox::question(this, "未保存的更改", "保存 " + docs.value(e).path + "？",
-                                   QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    dialogui::Prompt prompt(this, "未保存的更改", "关闭前保存“" + docs.value(e).path + "”的更改吗？",
+                                "放弃更改将丢失本次未保存的内容。");
+    auto r = prompt.choose(QMessageBox::Save, "保存", QMessageBox::Discard, "放弃更改");
     if (r == QMessageBox::Discard) {
         if (!docs.contains(e) || revision != docs.value(e).revision)
             return false;
@@ -392,8 +390,9 @@ bool ProjectWindow::canClose() {
 bool ProjectWindow::canRun() {
     for (auto e : docs.keys())
         if (e->code->isModified()) {
-            auto r = QMessageBox::question(this, "运行项目", "保存草稿并运行？选择 No 使用磁盘版本。",
-                                           QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
+            dialogui::Prompt prompt(this, "运行项目", "运行前保存“" + docs.value(e).path + "”的更改吗？",
+                                        "使用磁盘版本时，本次运行不会包含未保存的更改。");
+            auto r = prompt.choose(QMessageBox::Yes, "保存更改", QMessageBox::No, "使用磁盘版本");
             if (r == QMessageBox::Cancel)
                 return false;
             if (r == QMessageBox::Yes && !save(e))
