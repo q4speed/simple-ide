@@ -53,6 +53,65 @@ int main(int argc, char **argv) {
         benchmark.start();
         check(gitgraph::build(linear, all).rows.size() == 2000, "bounded large history graph");
         qInfo() << "GIT_GRAPH_2000_MS" << benchmark.elapsed();
+        // Repeated merges must interleave recent branch work, rather than walking
+        // the complete first-parent chain and leaving hundreds of open graph lanes.
+        QTemporaryDir ordered;
+        git(ordered.path(), {"init", "-b", "main"});
+        git(ordered.path(), {"config", "user.name", "Fixture"});
+        git(ordered.path(), {"config", "user.email", "fixture@example.invalid"});
+        const auto emptyTree = QString::fromLatin1(git(ordered.path(), {"mktree"}));
+        auto commitAt = [&](int tick, const QString &subject, QStringList parents) {
+            QProcessEnvironment env;
+            auto date = QString::number(1700000000 + tick * 60) + " +0000";
+            env.insert("GIT_AUTHOR_DATE", date);
+            env.insert("GIT_COMMITTER_DATE", date);
+            QStringList args{"commit-tree", emptyTree};
+            for (const auto &parent : parents)
+                args << "-p" << parent;
+            auto result = gitprocess::execute(ordered.path(), args, env, subject.toUtf8() + "\n");
+            check(!result.code, "ordered merge fixture commit");
+            return result.text();
+        };
+        auto mainTip = commitAt(0, "base", {}), branchTip = mainTip;
+        for (int i = 1; i <= 12; ++i) {
+            branchTip = commitAt(i * 2, "work-" + QString::number(i), {branchTip});
+            mainTip = commitAt(i * 2 + 1, "merge-" + QString::number(i), {mainTip, branchTip});
+        }
+        git(ordered.path(), {"update-ref", "refs/heads/main", mainTip});
+        git(ordered.path(), {"update-ref", "refs/heads/feature", branchTip});
+        auto orderedLog = gitlog::read({ordered.path()});
+        check(orderedLog.error.isEmpty() && orderedLog.commits.size() == 25,
+              "date ordering retains every commit in repeated merges");
+        QSet<QString> orderedIds;
+        QHash<QString, int> positions;
+        for (int i = 0; i < orderedLog.commits.size(); ++i) {
+            orderedIds.insert(orderedLog.commits[i].oid);
+            positions[orderedLog.commits[i].oid] = i;
+        }
+        for (int i = 0; i < orderedLog.commits.size(); ++i)
+            for (auto parent : orderedLog.commits[i].parents.split(' ', Qt::SkipEmptyParts))
+                check(!positions.contains(parent) || positions[parent] > i,
+                      "date ordering still shows children before parents");
+        check(orderedLog.commits[0].subject == "merge-12" && orderedLog.commits[1].subject == "work-12" &&
+                  orderedLog.commits[2].subject == "merge-11",
+              "merge history interleaves branch commits by commit time");
+        check(gitgraph::build(orderedLog.commits, orderedIds).lanes == 2,
+              "repeated two-branch merges reuse two lanes instead of accumulating lanes");
+        auto mergePage = gitlog::read({ordered.path(), {}, {}, 3});
+        QList<QString> pagedMerges;
+        auto mergeTips = mergePage.tips;
+        while (true) {
+            for (const auto &entry : mergePage.commits)
+                pagedMerges << entry.oid;
+            if (!mergePage.more)
+                break;
+            mergePage = gitlog::read({ordered.path(), {}, {}, 3, int(pagedMerges.size()), mergeTips});
+            check(mergePage.error.isEmpty() && !mergePage.commits.isEmpty(), "merge history next page");
+        }
+        check(pagedMerges.size() == orderedLog.commits.size(), "paged merges retain all commits");
+        for (int i = 0; i < pagedMerges.size(); ++i)
+            check(pagedMerges[i] == orderedLog.commits[i].oid,
+                  "merge ordering is stable across page boundaries");
         git(work.path(), {"init", "-b", "main"});
         git(work.path(), {"config", "user.name", "Fixture"});
         git(work.path(), {"config", "user.email", "fixture@example.invalid"});

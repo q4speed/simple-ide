@@ -26,22 +26,48 @@ Log read(const Query &query, processes::Cancellation cancel) {
                                                           : "Tags";
         value.refs << Ref{ref.mid(group == "Local" ? 11 : group == "Remote" ? 13 : 10), ref, group};
     }
-    QStringList args{"--literal-pathspecs",
-                     "log",
-                     "--topo-order",
-                     "--parents",
-                     "-z",
-                     "-n",
-                     QString::number(qBound(1, query.limit, 2000) + 1),
-                     "--format=%H%x00%P%x00%an%x00%aI%x00%D%x00%s"};
-    if (query.ref.isEmpty())
-        args << "--all";
-    else if (query.ref == "HEAD" || query.ref.startsWith("refs/"))
-        args << query.ref;
-    else {
+    if (!query.ref.isEmpty() && query.ref != "HEAD" && !query.ref.startsWith("refs/")) {
         value.error = "无效 Git 引用";
         return value;
     }
+    value.tips = query.tips;
+    if (value.tips.isEmpty()) {
+        auto revisions =
+            gitprocess::execute(query.root,
+                                query.ref.isEmpty() ? QStringList{"rev-parse", "--all"}
+                                                    : QStringList{"rev-parse", "--verify", "--end-of-options",
+                                                                  query.ref + "^{commit}"},
+                                {}, {}, cancel);
+        if (revisions.code) {
+            value.error = error(revisions);
+            return value;
+        }
+        value.tips = revisions.text().split('\n', Qt::SkipEmptyParts);
+        if (query.ref.isEmpty()) {
+            auto head = gitprocess::execute(query.root, {"rev-parse", "--verify", "HEAD"}, {}, {}, cancel);
+            if (!head.code)
+                value.tips << head.text();
+        }
+        value.tips.removeDuplicates();
+    }
+    for (const auto &tip : value.tips)
+        if (!valid(tip)) {
+            value.error = "无效 Git 提交快照";
+            return value;
+        }
+    if (value.tips.isEmpty())
+        return value;
+    const int pageSize = qBound(1, query.limit, 2000);
+    QStringList args{"--literal-pathspecs",
+                     "log",
+                     "--date-order",
+                     "--parents",
+                     "-z",
+                     "-n",
+                     QString::number(pageSize + 1),
+                     "--skip=" + QString::number(qMax(0, query.offset)),
+                     "--format=%H%x00%P%x00%an%x00%aI%x00%D%x00%s"};
+    args << value.tips;
     args << "--";
     if (!query.path.isEmpty())
         args << query.path;
@@ -65,18 +91,21 @@ Log read(const Query &query, processes::Cancellation cancel) {
     auto revert = gitprocess::execute(query.root, {"rev-parse", "--git-path", "REVERT_HEAD"}, {}, {}, cancel);
     value.reverting = !revert.code && QFileInfo::exists(QDir(query.root).filePath(revert.text()));
     // Bounded reachability query; never call an unclassified row 'pushed' after truncation.
-    auto unpublished = gitprocess::execute(query.root,
-        {"rev-list", "--topo-order", "--max-count=50001", "--all", "--not", "--remotes"}, {}, {}, cancel);
-    if (unpublished.code) value.publicationError = error(unpublished);
+    QStringList unpublishedArgs{"rev-list", "--topo-order", "--max-count=50001", "--all"};
+    unpublishedArgs << value.tips << "--not" << "--remotes";
+    auto unpublished = gitprocess::execute(query.root, unpublishedArgs, {}, {}, cancel);
+    if (unpublished.code)
+        value.publicationError = error(unpublished);
     else {
         auto ids = unpublished.text().split('\n', Qt::SkipEmptyParts);
         const bool complete = ids.size() <= 50000;
         QSet<QString> local(ids.begin(), ids.end());
         for (auto &commit : value.commits)
             commit.publication = local.contains(commit.oid) ? Publication::LocalOnly
-                : complete ? Publication::RemoteKnown : Publication::Unknown;
+                                 : complete                 ? Publication::RemoteKnown
+                                                            : Publication::Unknown;
     }
-    value.more = value.commits.size() > query.limit;
+    value.more = value.commits.size() > pageSize;
     if (value.more)
         value.commits.removeLast();
     return value;

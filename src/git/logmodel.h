@@ -12,11 +12,14 @@ struct Commit {
 };
 struct Query {
     QString root, ref, path;
-    int limit = 200;
+    int limit = 200; // Page size; not a total history limit.
+    int offset = 0;
+    QStringList tips; // Pinned revisions returned by the first page.
 };
 struct Log {
     QList<Commit> commits;
     QList<Ref> refs;
+    QStringList tips;
     QString error, head, publicationError;
     bool reverting = false;
     bool more = false;
