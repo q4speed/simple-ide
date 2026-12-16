@@ -29,9 +29,18 @@
 | `ide_project_ui` | 项目级装配与交互编排、文件树、搜索、Console、DebugSession。 |
 | `apps/desktop/main.cpp` | 只负责应用初始化和 ProjectHost 装配。开发场景驱动位于 `tests/workspace/DesktopDriver.cpp`，不编入正式程序。 |
 
-项目界面实现按 construction、documents、workspace、extensions 四个文件组织；`projectwindow_p.h` 是内部控制器声明，不是插件接口。它持有界面状态并调用服务，不能新增 SQLite 操作、进程轮询或语法解析实现。增加功能优先放入对应模块，而不是继续扩大构造函数。终端入口/标签操作在 `console_terminal.cpp`，`terminalshells.*` 只负责 Shell 检测与选择。`src/terminal` 负责 PTY/ConPTY，`TerminalView` 负责原始键盘与 VT 屏幕；Run/Debug 继续使用日志视图。libvterm 0.3.3 源码固定在 `third_party/libvterm`，MIT 许可证随安装包分发，不依赖安装时下载。会话复用 Supervisor 管理进程组；终端退出会清理同一会话内的前后台作业组。输出驱动刷新，空闲不轮询，停止宽限期与父进程已退出但子组仍活动时才开启监督定时器。Windows ConPTY 分离读写线程，以有界队列向 GUI 交付输出。跨模块公开头使用值、结果和小接口；只在确有替代实现时引入抽象类。
+项目界面实现按 construction、documents、workspace、fileoperations、extensions 五个文件组织；`projectwindow_p.h` 是内部控制器声明，不是插件接口。它持有界面状态并调用服务，不能新增 SQLite 操作、进程轮询或语法解析实现。增加功能优先放入对应模块，而不是继续扩大构造函数。终端入口/标签操作在 `console_terminal.cpp`，`terminalshells.*` 只负责 Shell 检测与选择。`src/terminal` 负责 PTY/ConPTY，`TerminalView` 负责原始键盘与 VT 屏幕；Run/Debug 继续使用日志视图。libvterm 0.3.3 源码固定在 `third_party/libvterm`，MIT 许可证随安装包分发，不依赖安装时下载。会话复用 Supervisor 管理进程组；终端退出会清理同一会话内的前后台作业组。输出驱动刷新，空闲不轮询，停止宽限期与父进程已退出但子组仍活动时才开启监督定时器。Windows ConPTY 分离读写线程，以有界队列向 GUI 交付输出。跨模块公开头使用值、结果和小接口；只在确有替代实现时引入抽象类。
 
 `tools/check-architecture.py` 检查核心目标依赖、禁止核心引用 Widgets / Scintilla，禁止 SQLite API 逃逸及测试开关进入生产入口。修改依赖需要同时更新检查规则并说明理由。
+
+## 跨模块操作
+
+- ide_workbench 负责全局样式、菜单提示、外观与快捷键设置。通过 SettingsPage 接收 Git 页面及保存回调，只依赖 Qt Widgets。
+- 批量退出先收集各项目的草稿决定，最终核对内容版本，通过后再清理放弃的恢复副本。取消关闭保留副本。
+- 文件改名由项目窗口通知文档、文件树、导航、改动分类和运行配置。运行模块只改写本地路径字段，共享配置提示人工核对。行号栏和 Current File 共用脚本首行识别与默认配置。
+- 只读文件请求使用 background::read 丢弃已取消的结果。Commit 和历史操作共用 gitui::transaction，区分命令是否已执行和最终核对结果。
+- 常规 commit 只使用工作区选中文件。冲突处理单独确认已解决路径，继续 merge、cherry-pick、revert 前展示全部暂存路径并复核仓库状态。
+- 新增 ide_ 库必须在 tools/check-architecture.py 中登记。
 
 ## 布局状态
 

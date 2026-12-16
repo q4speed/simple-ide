@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "extensionstate.h"
 #include "runcontroller.h"
 #include "activityicons.h"
 #include "configstore.h"
+#include "extensionstate.h"
 #include "latesttask.h"
 #include "runconfigurationdialog.h"
 #include "systemmessages.h"
@@ -16,15 +16,13 @@ QThreadPool &preparePool() {
     Q_UNUSED(set);
     return p;
 }
-launches::Registry providers() {
-    return launches::Registry(extensionstate::directories("launchProviders"));
-}
+launches::Registry providers() { return launches::Registry(extensionstate::directories("launchProviders")); }
 } // namespace
 struct RunController::Impl {
     RunController *api;
     QWidget *owner;
     QComboBox *combo;
-    QString root, currentFile, lastSelected = "@file";
+    QString root, currentFile, firstLine, lastSelected = "@file";
     launches::Registry registry;
     QList<launches::Config> configs;
     std::optional<launches::Config> temporary;
@@ -131,26 +129,17 @@ struct RunController::Impl {
         return {};
     }
     launches::Config fileConfig() const {
-        launches::Config c;
-        c.id = "current-file:" +
-               QString(QCryptographicHash::hash(currentFile.toUtf8(), QCryptographicHash::Sha256).toHex());
-        c.name = QFileInfo(currentFile).fileName();
-        if (currentFile.isEmpty())
+        auto c = launches::currentFileConfig(currentFile, firstLine);
+        if (c.type.isEmpty())
             return {};
-        auto type = launches::scriptHeader(currentFile, {}).type;
-        if (type == "builtin.python") {
-            c.type = type;
-            c.options = {{"interpreter", "auto"}, {"targetKind", "script"}, {"target", currentFile}};
-        } else if (type == "builtin.shell") {
-            c.type = type;
-            c.options = {{"interpreter", "auto"}, {"script", currentFile}};
-        } else if (QFileInfo(currentFile).isExecutable()) {
-            c.type = "builtin.executable";
-            c.options = {{"program", currentFile}, {"adapter", "lldb-dap"}};
-        }
         for (const auto &saved : configs)
-            if (saved.id == c.id)
+            if (saved.id.startsWith("current-file:") && registry.matchesEntry(root, saved, c))
                 return saved;
+        for (const auto &saved : configs)
+            if (saved.id == c.id) {
+                c.id += ":" + c.type;
+                break;
+            }
         return c;
     }
     void reload(QString chosen = {}) {
@@ -208,15 +197,17 @@ void RunController::setProject(QString root) {
     ++impl->revision;
     impl->root = QDir(root).absolutePath();
     impl->currentFile.clear();
+    impl->firstLine.clear();
     impl->temporary.reset();
     impl->combo->setEnabled(true);
     impl->combo->clear();
     impl->lastSelected = "@file";
     impl->reload();
 }
-void RunController::setCurrentFile(QString path) {
-    if (impl->currentFile == path)
+void RunController::setCurrentFile(QString path, QString firstLine) {
+    if (impl->currentFile == path && impl->firstLine == firstLine)
         return;
+    impl->firstLine = firstLine;
     impl->currentFile = path;
     if (stateChanged)
         stateChanged();
@@ -252,42 +243,11 @@ void RunController::entry(const launches::Entry &entry, launches::EntryAction ac
         }
 
     const auto source = c;
-    auto matches = [&](const launches::Config &saved) {
-        if (saved.type != source.type)
-            return false;
-        if (saved.id == source.id)
-            return true;
-        if (source.type == "builtin.python" || source.type == "builtin.shell") {
-            auto key = source.type == "builtin.python" ? QString("target") : QString("script");
-            if (source.type == "builtin.python" && saved.options["targetKind"].toString("script") != "script")
-                return false;
-            return launches::projectPath(impl->root, saved.options[key].toString()) ==
-                   launches::projectPath(impl->root, source.options[key].toString());
-        }
-        for (auto it = source.options.begin(); it != source.options.end(); ++it) {
-            auto value = saved.options.value(it.key());
-            QString kind;
-            for (const auto &field : impl->registry.type(source.type).fields)
-                if (field.key == it.key()) {
-                    kind = field.kind;
-                    if (value.isUndefined())
-                        value = field.initial;
-                    break;
-                }
-            if (kind == "file" || kind == "directory") {
-                if (launches::projectPath(impl->root, value.toString()) !=
-                    launches::projectPath(impl->root, it.value().toString()))
-                    return false;
-            } else if (value != it.value())
-                return false;
-        }
-        return true;
-    };
     const auto preferred = impl->current().id;
     bool existing = false, collision = false;
     for (const auto &saved : impl->configs) {
         collision |= saved.id == source.id;
-        if (matches(saved) && (!existing || saved.id == preferred)) {
+        if (impl->registry.matchesEntry(impl->root, saved, source) && (!existing || saved.id == preferred)) {
             c = saved;
             existing = true;
         }
@@ -315,6 +275,34 @@ void RunController::entry(const launches::Entry &entry, launches::EntryAction ac
 
 bool RunController::canRun() const { return !impl->registry.type(impl->current().type).id.isEmpty(); }
 bool RunController::canDebug() const { return impl->registry.type(impl->current().type).debug; }
+void RunController::renamed(const QString &before, const QString &after) {
+    impl->task->invalidate();
+    ++impl->revision;
+    impl->combo->setEnabled(true);
+    launches::Store store(impl->root);
+    auto stored = store.load();
+    auto updated = stored.configs;
+    bool changed = false;
+    QStringList shared;
+    for (auto &config : updated) {
+        if (!impl->registry.renamePaths(config, impl->root, before, after))
+            continue;
+        if (config.shared)
+            shared << config.name;
+        else
+            changed = true;
+    }
+    if (impl->temporary)
+        impl->registry.renamePaths(*impl->temporary, impl->root, before, after);
+    auto error = changed ? store.saveLocal(stored, updated) : stored.error;
+    if (!shared.isEmpty())
+        error += "请手动更新共享配置：" + shared.join("、");
+    if (!error.isEmpty())
+        systemmessages::center().publish("Run", "请核对重命名后的运行配置", systemmessages::State::Warning,
+                                         error, impl->root);
+    impl->reload();
+}
+
 void RunController::refreshProviders() {
     impl->task->invalidate();
     ++impl->revision;

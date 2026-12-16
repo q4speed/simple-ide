@@ -72,7 +72,7 @@ inline QString description(QAction *action) {
         {"Copy Revision Number", "复制此提交的完整 Commit ID"},
         {"Undo Commit", "撤销当前未 Push 的顶端提交，保留文件和暂存内容，可修改后重新提交"},
         {"Revert Commit", "新增一条反向提交，抵消所选提交的修改；原提交记录保留，适合已 Push 的提交"},
-        {"revert --continue", "解决冲突并 git add 后，继续完成当前 Revert"},
+        {"revert --continue", "标记已解决的冲突，核对暂存文件后继续 Revert"},
         {"revert --abort", "取消尚未完成的 Revert，恢复到操作前的状态"},
         {"New Branch", "从所选提交创建并切换到新分支"},
         {"switch", "切换到所选本地分支，更新工作区文件"},

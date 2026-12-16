@@ -203,7 +203,7 @@ int main(int argc, char **argv) {
     QTemporaryDir settings, workspace;
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     appearance::applyUiFont();
     auto root = QFileInfo(workspace.path()).canonicalFilePath();
     auto file = root + "/main.cpp", target = root + QString::fromUtf8("/中文 header.hpp");

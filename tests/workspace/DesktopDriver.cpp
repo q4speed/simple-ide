@@ -7,7 +7,7 @@ int main(int argc, char **argv) {
     if(argc>4&&QString::fromLocal8Bit(argv[2])=="--smoke-test"&&QStringList{"projectguard","projecttabs"}.contains(QString::fromLocal8Bit(argv[4]))){
         guardSettings=std::make_unique<QTemporaryDir>();QCoreApplication::setOrganizationName("SimpleIDE.ProjectGuard");QStandardPaths::setTestModeEnabled(true);QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,guardSettings->path());
     }
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     appearance::applyUiFont();
     QString root = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QSettings().value("workspace").toString();
     if (root.isEmpty() || !QFileInfo(root).isDir())
@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
             auto page=new ProjectWindow(path,parent);
             page->openProjectRequested=[&](const QString& target){shell->openProject(target);};
             page->closeProjectRequested=[&,path]{shell->closeProject(shell->projectPaths().indexOf(path));};
-            return ProjectHost::Page{page,page->menuBar(),[page]{return page->confirmProjectClose();},[page]{page->stopProject();},[page](bool active,const QStringList& paths){page->setSessionActive(active,paths);},[page]{return page->prepareApplicationExit();},[page]{return page->hasRunningTasks();}};
+            return ProjectHost::Page{page,page->menuBar(),[page]{return page->confirmProjectClose();},[page]{page->stopProject();},[page](bool active,const QStringList& paths){page->setSessionActive(active,paths);},[page]{return page->prepareApplicationExit();},[page]{return page->hasRunningTasks(); }, [page] { return page->closeStillValid(); }};
         });shell=&host;host.restore(root);host.show();
         if(smokeMode=="projecttabsview"){
             if(argc>5)host.openProject(QString::fromLocal8Bit(argv[5]));

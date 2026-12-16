@@ -13,7 +13,7 @@ bool ProjectWindow::confirmProjectClose() {
         prompt.button(QMessageBox::Cancel)->setText("取消");
         prompt.setDefaultButton(QMessageBox::Cancel);
         prompt.setEscapeButton(QMessageBox::Cancel);
-        return prompt.exec() == QMessageBox::Yes;
+        return prompt.exec() == QMessageBox::Yes && closeStillValid();
     }
     return true;
 }
@@ -25,7 +25,26 @@ bool ProjectWindow::hasRunningTasks() const {
 
 ProjectWindow::~ProjectWindow() { scanCancellation->store(true); }
 
+bool ProjectWindow::closeStillValid() const {
+    for (auto it = docs.cbegin(); it != docs.cend(); ++it)
+        if (it.key()->code->isModified() &&
+            (!discarded.contains(it.key()) || discarded.value(it.key()) != it->revision))
+            return false;
+    return true;
+}
+
+void ProjectWindow::finishClose() {
+    for (auto it = discarded.cbegin(); it != discarded.cend(); ++it)
+        if (docs.contains(it.key()) && docs.value(it.key()).revision == it.value()) {
+            // Do not let a pending debounce recreate a discarded draft during teardown.
+            it.key()->code->setModified(false);
+            QFile::remove(draftFile(ws->root, docs.value(it.key()).path));
+        }
+    discarded.clear();
+}
+
 void ProjectWindow::stopProject() {
+    finishClose();
     scanCancellation->store(true);
     extensionTasks->cancelAll();
     console->stopAll();
@@ -89,14 +108,23 @@ void ProjectWindow::open(const QString &path) {
     bool deleted = !info.exists();
     auto owner = ws;
     auto head = snapshot.head;
-    auto disk =
-        background::wait(this, "正在打开文件…", [owner, head, path, abs, deleted](processes::Cancellation) {
+    const auto revision = pathRevision;
+    auto read =
+        background::read(this, "正在打开文件…", [owner, head, path, abs, deleted] {
             if (!deleted)
                 return documents::read(abs);
             bool ok = false;
             auto bytes = owner->original(head, path, ok);
             return documents::DiskVersion{false, bytes, ok ? QString{} : QString("无法读取删除前的版本")};
         });
+    if (!read || ws != owner || revision != pathRevision || (deleted && snapshot.head != head))
+        return;
+    for (auto e : docs.keys())
+        if (docs[e].path == path) {
+            tabs->setCurrentWidget(e);
+            return;
+        }
+    const auto &disk = *read;
     if (!disk.error.isEmpty()) {
         message(disk.error, systemmessages::State::Error);
         return;
@@ -152,7 +180,14 @@ void ProjectWindow::open(const QString &path) {
     auto timer = new QTimer(e);
     timer->setSingleShot(true);
     timer->setInterval(900);
-    connect(e->code, &QsciScintilla::textChanged, timer, [timer] { timer->start(); });
+    connect(e->code, &QsciScintilla::textChanged, timer, [this, timer, e] {
+        if (!docs.contains(e))
+            return;
+        ++docs[e].revision;
+        if (active() == e)
+            runController->setCurrentFile(QDir(ws->root).filePath(docs[e].path), e->code->text(0));
+        timer->start();
+    });
     connect(timer, &QTimer::timeout, e, [this, e] {
         if (docs.contains(e) && e->code->isModified() && !storeDraft(draftFile(ws->root, docs[e].path), {docs[e].disk, e->code->text()}))
             message("草稿恢复副本写入失败", systemmessages::State::Error);
@@ -171,7 +206,7 @@ void ProjectWindow::open(const QString &path) {
 }
 
 void ProjectWindow::closeEvent(QCloseEvent *event) {
-    if (!confirmProjectClose()) {
+    if (!confirmProjectClose() || !closeStillValid()) {
         event->ignore();
         return;
     }
@@ -225,7 +260,8 @@ void ProjectWindow::updateMode() {
         if(auto action=command(id))action->setEnabled(e&&!e->property("navigationPath").toString().isEmpty());
     if(auto action=command("navigation.back"))action->setEnabled(codeNavigation->canBack());
     if(auto action=command("navigation.forward"))action->setEnabled(codeNavigation->canForward());
-    runController->setCurrentFile(e&&docs.contains(e)?QDir(ws->root).filePath(docs[e].path):QString{});
+    runController->setCurrentFile(e && docs.contains(e) ? QDir(ws->root).filePath(docs[e].path) : QString{},
+                                  e ? e->code->text(0) : QString{});
     markdownActions->setVisible(e && e->isMarkdown());
     if (e && e->isMarkdown())
         markdownModeGroup->button(e->markdownMode())->setChecked(true);
@@ -326,23 +362,32 @@ bool ProjectWindow::save(Editor *e) {
     return true;
 }
 
-bool ProjectWindow::confirm(Editor *e) {
+bool ProjectWindow::confirm(Editor *e, bool defer) {
     if (!e || !e->code->isModified())
         return true;
+    const auto revision = docs.value(e).revision;
     auto r = QMessageBox::question(this, "未保存的更改", "保存 " + docs.value(e).path + "？",
                                    QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
     if (r == QMessageBox::Discard) {
-        QFile::remove(draftFile(ws->root, docs[e].path));
+        if (!docs.contains(e) || revision != docs.value(e).revision)
+            return false;
+        if (defer)
+            discarded.insert(e, revision);
+        else
+            QFile::remove(draftFile(ws->root, docs[e].path));
         return true;
     }
     return r == QMessageBox::Save && save(e);
 }
 
 bool ProjectWindow::canClose() {
+    discarded.clear();
     for (auto e : docs.keys())
-        if (!confirm(e))
+        if (!confirm(e, true)) {
+            discarded.clear();
             return false;
-    return true;
+        }
+    return closeStillValid();
 }
 
 bool ProjectWindow::canRun() {
@@ -427,7 +472,17 @@ void ProjectWindow::openNavigationTarget(navigation::Location location) {
         if(!relative.startsWith("../")&&!QDir::isAbsolutePath(relative)){open(relative);if(active()&&active()->property("navigationPath").toString()==path)target=active();}
         else {
             if(QFileInfo(path).size()>2*1024*1024){message("项目外部文件超过 2 MiB，暂不打开。");return;}
-            auto disk=background::wait(this,"正在打开依赖文件…",[path](processes::Cancellation){return documents::read(path);});
+            auto owner = ws;
+            auto revision = pathRevision;
+            auto read = background::read(this,"正在打开依赖文件…",[path]{return documents::read(path);});
+            if (!read || owner != ws || revision != pathRevision)
+                return;
+            for (int i = 0; i < tabs->count(); ++i)
+                if (tabs->widget(i)->property("navigationPath").toString() == path) {
+                    openNavigationTarget(location);
+                    return;
+                }
+            const auto &disk = *read;
             if(!disk.error.isEmpty()||disk.bytes.contains('\0')){message(disk.error.isEmpty()?"目标不是可预览的文本文件。":disk.error);return;}
             auto decoded=documents::decode(disk.bytes);target=new Editor;target->load(path,decoded.text,true);
             codeNavigation->attach(target,path);int index=tabs->addTab(target,projectIcon(path,false),QFileInfo(path).fileName()+" · 只读");tabs->setTabToolTip(index,path);

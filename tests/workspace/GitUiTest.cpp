@@ -1,4 +1,5 @@
 #include "gitui.h"
+#include "gitlogactions.h"
 #include "../support/Modal.h"
 #include "changedfilesview.h"
 #include "shortcuts.h"
@@ -20,7 +21,7 @@ void write(QString path) {
 } // namespace
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     QTemporaryDir config;
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
@@ -67,7 +68,7 @@ int main(int argc, char **argv) {
             }
         dlg->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
     });
-    gitui::settings(&owner, root, [](int) {});
+    workbench::settings(&owner, gitui::settingsPage(root), [](int) {});
     if (git(root, {"config", "--local", "user.name"}) != "IDE Author")
         return 3;
     if (QSettings().value("appearance/uiFamily").toString().isEmpty() ||
@@ -88,7 +89,7 @@ int main(int argc, char **argv) {
         dlg->findChild<QKeySequenceEdit *>("projectSearch")->setKeySequence(QKeySequence("Ctrl+Alt+G"));
         dlg->reject();
     });
-    gitui::settings(&owner, root, [](int) {});
+    workbench::settings(&owner, gitui::settingsPage(root), [](int) {});
     if (QSettings().value("editor/lineSpacing").toDouble() != 1.6 ||
         search->shortcut() != QKeySequence("Ctrl+Alt+F"))
         return 6;
@@ -293,5 +294,65 @@ int main(int argc, char **argv) {
     timer.start(20);
     if (!gitui::pull(nullptr, peer) || git(peer, {"rev-parse", "HEAD"}) != git(root, {"rev-parse", "HEAD"}))
         return 2;
+    timer.stop();
+    for (const QString op : {"merge", "cherry-pick", "revert"}) {
+        QTemporaryDir fixture;
+        auto repo = fixture.path();
+        git(repo, {"init", "-b", "main"});
+        git(repo, {"config", "user.name", "Fixture"});
+        git(repo, {"config", "user.email", "fixture@example.invalid"});
+        auto change = [&](QString value) {
+            QFile f(fixture.filePath("file[1]"));
+            if (!f.open(QIODevice::WriteOnly))
+                throw std::runtime_error("fixture");
+            f.write(value.toUtf8());
+            f.close();
+        };
+        auto record = [&](QString value) {
+            change(value);
+            git(repo, {"add", "."});
+            git(repo, {"commit", "-m", value});
+        };
+        record("base");
+        git(repo, {"switch", "-c", "side"});
+        record("side");
+        if (op != "revert")
+            git(repo, {"switch", "main"});
+        record("local");
+        if (!gitprocess::execute(repo, {op, op == "revert" ? "HEAD~1" : "side"}).code)
+            return 30;
+        change("resolved");
+        int steps = 0;
+        QTimer resolve;
+        QObject::connect(&resolve, &QTimer::timeout, [&] {
+            auto dlg = QApplication::activeModalWidget();
+            if (!dlg || dlg->objectName() != "gitConflictDialog")
+                return;
+            auto list = dlg->findChild<QListWidget *>();
+            auto submit = dlg->findChild<QPushButton *>("gitConflictSubmit");
+            if (list->count() != 1 || list->item(0)->text() != "file[1]")
+                throw std::runtime_error("conflict paths");
+            if (steps++ == 0) {
+                if (submit->isEnabled())
+                    throw std::runtime_error("must explicitly select paths");
+                list->item(0)->setCheckState(Qt::Checked);
+            } else if (submit->text() != op + " --continue")
+                throw std::runtime_error("continue command");
+            submit->click();
+        });
+        resolve.start(20);
+        if (op == "revert") {
+            auto menu = std::unique_ptr<QMenu>(gitlogui::contextMenu(&owner, repo, {}, {}, true));
+            for (auto action : menu->actions())
+                if (action->text().startsWith("revert --continue"))
+                    action->trigger();
+        } else {
+            gitui::commit(&owner, repo);
+        }
+        resolve.stop();
+        if (steps != 2 || git(repo, {"show", "HEAD:file[1]"}) != "resolved" ||
+            !git(repo, {"status", "--porcelain"}).isEmpty())
+            return 31;
+    }
     return 0;
 }

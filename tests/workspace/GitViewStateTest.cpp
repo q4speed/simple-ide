@@ -19,7 +19,7 @@ QTabWidget *toolTabs(Console &console) { return console.findChild<QTabWidget *>(
 } // namespace
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     appearance::applyUiFont();
     QCoreApplication::setOrganizationName("SimpleIDE.GitViewStateTest");
     QTemporaryDir config, repo, other;

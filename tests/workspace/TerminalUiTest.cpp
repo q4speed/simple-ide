@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
     QStandardPaths::setTestModeEnabled(true);
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     appearance::applyUiFont();
     Console console;
     console.resize(1000, 450);

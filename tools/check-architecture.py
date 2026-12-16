@@ -21,10 +21,37 @@ allowed = {
     "ide_documents": {"Qt6::Core"},
     "ide_comparison": {"ide_git_core", "Qt6::Core"},
     "ide_workspace": {"ide_history", "ide_git_core", "Qt6::Core"},
+    "ide_workbench": {"Qt6::Widgets"},
     "ide_layout": {"Qt6::Widgets"},
     "ide_tasks": {"Qt6::Concurrent", "ide_process"},
 }
-errors = []
+# Every new project library needs a classification, including INTERFACE targets.
+desktop = {"ide_editor", "ide_projects", "ide_messages", "ide_file_tree_ui", "ide_git_ui",
+           "ide_terminal_ui", "ide_image_preview", "ide_project_ui"}
+third_party = {"ide_vterm"}
+
+
+def inventory_errors(source):
+    targets = set(re.findall(r"^\s*add_library\s*\(\s*(ide_\w+)", source, re.M | re.I))
+    known = set(allowed) | desktop | third_party
+    return [f"Unclassified library: {name}" for name in sorted(targets - known)] + [
+        f"Missing library: {name}" for name in sorted(known - targets)]
+
+
+def imports_ui(source):
+    for header in re.findall(r'^\s*#\s*include\s*[<"]([^>"]+)', source, re.M):
+        if "apps/desktop" in header or re.search(r"(?:^|/)(?:QtGui|QtWidgets|Qsci)", header):
+            return True
+        if re.fullmatch(r"Q(?:Widget|Dialog|MainWindow|Application|Painter|Pixmap|Icon|Color|Font|Label|Menu|Action|Window|PushButton|TreeView|LineEdit|TextEdit|ComboBox|TabWidget|Splitter|Layout)", header, re.I):
+            return True
+    return False
+
+
+errors = inventory_errors(cmake)
+if not inventory_errors(cmake + "\nadd_library(ide_example src/example.cpp)"):
+    errors.append("Architecture self-check failed for an unclassified library")
+if not all(imports_ui(f"#include <{h}>") for h in ["QWidget", "QPainter", "QtWidgets/QDialog"]):
+    errors.append("Architecture self-check failed for GUI headers")
 for target, permitted in allowed.items():
     actual = set()
     for body in re.findall(r"target_link_libraries\(\s*" + target + r"\s+([^)]*)\)", cmake):
@@ -35,7 +62,7 @@ for file in (root / "src").rglob("*"):
     if file.suffix not in {".h", ".cpp"}:
         continue
     text = file.read_text()
-    if re.search(r"#include\s*[<\"][^>\"]*(?:QtWidgets|QtGui|Qsci|apps/desktop)", text):
+    if imports_ui(text):
         errors.append(f"Core imports UI: {file.relative_to(root)}")
     if "sqlite3.h" in text and file.parent.name != "history":
         errors.append(f"SQLite escaped history repository: {file.relative_to(root)}")

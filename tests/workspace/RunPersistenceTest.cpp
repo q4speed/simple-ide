@@ -67,6 +67,53 @@ int main(int argc, char **argv) {
     };
     auto action = npm ? launches::EntryAction::Debug : launches::EntryAction::Run;
     try {
+        {
+            QWidget owner;
+            RunController controller(&owner);
+            controller.setProject(a.path());
+            auto path = a.filePath("tool");
+            QString line = "#!/usr/bin/env python3";
+            controller.setCurrentFile(path, line);
+            auto entry = launches::scriptEntries(path, line + "\nprint(1)").entries.first();
+            auto config = launches::currentFileConfig(path, line);
+            check(controller.canRun() && controller.canDebug() && config.options == entry.options &&
+                      config.type == entry.type,
+                  "shebang agrees across entry points");
+            controller.setCurrentFile(path, "#!/bin/sh");
+            check(controller.canRun() && !controller.canDebug(), "changed first line refreshes capabilities");
+        }
+#ifndef Q_OS_WIN
+        {
+            QTemporaryDir dir;
+            QWidget owner;
+            auto oldPath = dir.filePath("old/run.sh"), newPath = dir.filePath("new/run.sh");
+            QString text = "#!/bin/sh\necho OK";
+            put(oldPath, text.toUtf8());
+            RunController controller(&owner);
+            controller.setProject(dir.path());
+            int started = 0;
+            controller.execute = [&](auto, auto) { ++started; };
+            controller.entry(launches::scriptEntries(oldPath, text).entries.first(),
+                             launches::EntryAction::Run);
+            check(await([&] { return started == 1; }), "save script on first launch");
+            auto id = controller.selectedId();
+            check(QDir(dir.path()).rename("old", "new"), "rename script directory");
+            controller.renamed(dir.filePath("old"), dir.filePath("new"));
+            RunController restored(&owner);
+            restored.setProject(dir.path());
+            restored.execute = [&](auto config, auto plan) {
+                check(config.id == id && plan.arguments.contains(newPath), "reuse renamed script");
+                ++started;
+            };
+            restored.run();
+            check(await([&] { return started == 2; }), "renamed launch after restart");
+            restored.entry(launches::scriptEntries(newPath, text).entries.first(),
+                           launches::EntryAction::Run);
+            check(await([&] { return started == 3; }) &&
+                      launches::Store(dir.path()).load().configs.size() == 1,
+                  "renamed gutter reuses configuration");
+        }
+#endif
         QString savedId;
         {
             QWidget owner;

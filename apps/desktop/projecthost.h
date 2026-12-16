@@ -14,6 +14,7 @@ class ProjectHost final : public QMainWindow {
         std::function<void(bool, const QStringList &)> activate;
         std::function<bool()> prepareExit;
         std::function<bool()> hasRunningTasks;
+        std::function<bool()> closeStillValid;
     };
     using Factory = std::function<Page(const QString &, QWidget *)>;
     explicit ProjectHost(Factory, QWidget *parent = nullptr);

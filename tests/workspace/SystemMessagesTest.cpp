@@ -6,7 +6,7 @@
 using namespace systemmessages;
 void check(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
 int main(int argc,char** argv){
-    QApplication app(argc,argv);QStandardPaths::setTestModeEnabled(true);QCoreApplication::setOrganizationName("SimpleIDE.MessageTests");gitui::applyStyle(app);
+    QApplication app(argc,argv);QStandardPaths::setTestModeEnabled(true);QCoreApplication::setOrganizationName("SimpleIDE.MessageTests");workbench::applyStyle(app);
     try {
         QTemporaryDir temp;QString storage=temp.filePath("messages.json");
         {Center model(storage);auto id=model.begin("Git","push",temp.path());model.append(id,"phase one\n");model.finish(id,State::Error,9);check(model.entry(0)->exitCode==9,"exit code retained");

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(SimpleIDE VERSION 0.1.84 LANGUAGES C CXX)
+project(SimpleIDE VERSION 0.1.85 LANGUAGES C CXX)
 add_library(ide_review src/review/ChangeTree.cpp)
 target_compile_features(ide_review PUBLIC cxx_std_20)
 target_include_directories(ide_review PUBLIC src)
@@ -99,10 +99,14 @@ set_target_properties(ide_file_tree_ui PROPERTIES AUTOMOC ON)
 target_compile_features(ide_file_tree_ui PUBLIC cxx_std_20)
 target_include_directories(ide_file_tree_ui PUBLIC apps/desktop)
 target_link_libraries(ide_file_tree_ui PUBLIC ide_file_tree ide_tasks Qt6::Widgets)
-add_library(ide_git_ui apps/desktop/localchangespanel.cpp apps/desktop/gitlogpanel.cpp apps/desktop/gitui.cpp apps/desktop/gitactions.cpp apps/desktop/branchmenu.cpp apps/desktop/gitadddialog.cpp apps/desktop/gitgraphdelegate.cpp apps/desktop/gitlogactions.cpp apps/desktop/commitdialog.cpp apps/desktop/clonedialog.cpp apps/desktop/pushdialog.cpp)
+add_library(ide_workbench apps/desktop/workbench.cpp)
+target_compile_features(ide_workbench PUBLIC cxx_std_20)
+target_include_directories(ide_workbench PUBLIC apps/desktop)
+target_link_libraries(ide_workbench PUBLIC Qt6::Widgets)
+add_library(ide_git_ui apps/desktop/gitsettings.cpp apps/desktop/localchangespanel.cpp apps/desktop/gitlogpanel.cpp apps/desktop/gitui.cpp apps/desktop/gitactions.cpp apps/desktop/branchmenu.cpp apps/desktop/gitadddialog.cpp apps/desktop/gitgraphdelegate.cpp apps/desktop/gitlogactions.cpp apps/desktop/commitdialog.cpp apps/desktop/gitconflicts.cpp apps/desktop/clonedialog.cpp apps/desktop/pushdialog.cpp)
 target_compile_features(ide_git_ui PUBLIC cxx_std_20)
 target_include_directories(ide_git_ui PUBLIC apps/desktop)
-target_link_libraries(ide_git_ui PUBLIC ide_file_tree_ui ide_editor ide_messages ide_git_core ide_changelists Qt6::Widgets Qt6::Concurrent)
+target_link_libraries(ide_git_ui PUBLIC ide_workbench ide_file_tree_ui ide_editor ide_messages ide_git_core ide_changelists Qt6::Widgets Qt6::Concurrent)
 add_library(ide_vterm STATIC
   third_party/libvterm/src/encoding.c third_party/libvterm/src/keyboard.c third_party/libvterm/src/mouse.c
   third_party/libvterm/src/parser.c third_party/libvterm/src/pen.c third_party/libvterm/src/screen.c
@@ -127,7 +131,7 @@ target_compile_features(ide_image_preview PUBLIC cxx_std_20)
 target_include_directories(ide_image_preview PUBLIC apps/desktop)
 target_link_libraries(ide_image_preview PUBLIC ide_layout Qt6::Widgets)
 add_library(ide_project_ui
-  apps/desktop/codenavigation.cpp apps/desktop/runcontroller.cpp apps/desktop/runconfigurationdialog.cpp apps/desktop/projectwindow_construction.cpp apps/desktop/projectwindow_documents.cpp
+  apps/desktop/codenavigation.cpp apps/desktop/navigationsettings.cpp apps/desktop/runcontroller.cpp apps/desktop/runconfigurationdialog.cpp apps/desktop/projectwindow_construction.cpp apps/desktop/projectwindow_documents.cpp
   apps/desktop/projectwindow_workspace.cpp apps/desktop/projectwindow_fileoperations.cpp apps/desktop/projectwindow_extensions.cpp apps/desktop/extensionmanager.cpp
   apps/desktop/searchpanel.cpp apps/desktop/debugsession.cpp apps/desktop/console.cpp apps/desktop/console_git.cpp apps/desktop/console_terminal.cpp apps/desktop/terminalshells.cpp apps/desktop/logview.cpp)
 target_compile_features(ide_project_ui PUBLIC cxx_std_20)

@@ -33,7 +33,7 @@ bool await(std::function<bool()> fn) {
 } // namespace
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     QCoreApplication::setOrganizationName("SimpleIDE.ChangelistsUiTest");
     QTemporaryDir config, repo;
     QSettings::setDefaultFormat(QSettings::IniFormat);

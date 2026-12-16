@@ -38,7 +38,7 @@ int main(int argc, char **argv) {
     QStandardPaths::setTestModeEnabled(true);
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     try {
         launches::Registry registry;
         auto file = root.filePath("server.py");

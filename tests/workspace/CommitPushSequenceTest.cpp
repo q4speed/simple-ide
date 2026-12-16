@@ -34,7 +34,7 @@ int main(int argc, char **argv) {
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
     qputenv("GIT_CONFIG_GLOBAL", QFile::encodeName(settings.filePath("gitconfig")));
     qputenv("GIT_CONFIG_NOSYSTEM", "1");
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     try {
         git(root.path(), {"init", "-b", "main"});
         git(root.path(), {"config", "user.name", "Fixture"});

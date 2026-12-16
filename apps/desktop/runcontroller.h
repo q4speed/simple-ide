@@ -11,7 +11,8 @@ class RunController final : public QObject {
     ~RunController() override;
     QWidget *selector() const;
     void setProject(QString root);
-    void setCurrentFile(QString path);
+    void setCurrentFile(QString path, QString firstLine = {});
+    void renamed(const QString &before, const QString &after);
     void run(bool debug = false);
     void edit();
     bool canDebug() const;

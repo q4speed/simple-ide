@@ -37,7 +37,8 @@ void ProjectWindow::renameProjectPath(const QString &path) {
     QTimer::singleShot(0, &dialog, [&] {
         input->setFocus();
         input->setSelection(0, source.isDir() || source.completeBaseName().isEmpty()
-                                   ? source.fileName().size() : source.completeBaseName().size());
+                                   ? source.fileName().size()
+                                   : source.completeBaseName().size());
     });
     if (dialog.exec() != QDialog::Accepted || ws != owner)
         return;
@@ -87,31 +88,10 @@ void ProjectWindow::renameProjectPath(const QString &path) {
     }
     ++pathRevision;
     ++treeGeneration;
+    runController->renamed(source.absoluteFilePath(), QDir(owner->root).filePath(result.path));
     codeNavigation->renamed(source.absoluteFilePath(), QDir(owner->root).filePath(result.path));
     layoutstate::renamedTreePaths(treeState, path, result.path);
-    for (auto it = docs.begin(); it != docs.end(); ++it) {
-        if (!affected(it->path))
-            continue;
-        auto editor = it.key();
-        const auto oldPath = it->path;
-        it->path = documents::renamedPath(oldPath, path, result.path);
-        ++reloadRequests[editor];
-        ++baselineRequests[editor];
-        editor->clearBaseline();
-        editor->setFilePath(QDir(owner->root).filePath(it->path));
-        const int index = tabs->indexOf(editor);
-        tabs->setTabText(index, QFileInfo(it->path).fileName() + (editor->code->isModified() ? " •" : ""));
-        tabs->setTabIcon(index, projectIcon(it->path, false));
-        tabs->setTabToolTip(index, it->path);
-        const auto oldDraft = draftFile(owner->root, oldPath);
-        if (!editor->code->isModified() ||
-            storeDraft(draftFile(owner->root, it->path), {it->disk, editor->code->text()}))
-            QFile::remove(oldDraft);
-        else
-            message("重命名已完成，但新路径的草稿副本写入失败；原副本仍保留：" + oldDraft,
-                    systemmessages::State::Error);
-        baseline(editor);
-    }
+    renameOpenDocuments(path, result.path);
     for (const auto &watched : watcher.files() + watcher.directories()) {
         const auto next = documents::renamedPath(watched, source.absoluteFilePath(),
                                                  QDir(owner->root).filePath(result.path));
@@ -120,24 +100,7 @@ void ProjectWindow::renameProjectPath(const QString &path) {
             watcher.addPath(next);
         }
     }
-    QHash<QString, QByteArray> colors;
-    for (auto it = pendingSavedColors.cbegin(); it != pendingSavedColors.cend(); ++it)
-        colors.insert(documents::renamedPath(it.key(), path, result.path), it.value());
-    pendingSavedColors = std::move(colors);
-    QHash<QString, QTreeWidgetItem *> nodes;
-    for (auto it = treeNodes.cbegin(); it != treeNodes.cend(); ++it) {
-        const auto next = documents::renamedPath(it.key(), path, result.path);
-        auto item = it.value();
-        if (next != it.key()) {
-            item->setData(0, Qt::UserRole + 1, next);
-            if (item->data(0, Qt::UserRole).isValid())
-                item->setData(0, Qt::UserRole, next);
-            item->setText(0, QFileInfo(next).fileName());
-            item->setToolTip(0, QDir(owner->root).filePath(next));
-        }
-        nodes.insert(next, item);
-    }
-    treeNodes = std::move(nodes);
+    renameTreeItems(path, result.path);
     if (contextPath)
         *contextPath = result.path;
     if (snapshot.gitRepository) {
@@ -158,4 +121,51 @@ void ProjectWindow::renameProjectPath(const QString &path) {
     scan(true);
     if (!result.error.isEmpty())
         fail(result.error);
+}
+
+void ProjectWindow::renameOpenDocuments(const QString &path, const QString &destination) {
+    for (auto it = docs.begin(); it != docs.end(); ++it) {
+        if (it->path != path && !it->path.startsWith(path + "/"))
+            continue;
+        auto editor = it.key();
+        const auto oldPath = it->path;
+        it->path = documents::renamedPath(oldPath, path, destination);
+        ++reloadRequests[editor];
+        ++baselineRequests[editor];
+        editor->clearBaseline();
+        editor->setFilePath(QDir(ws->root).filePath(it->path));
+        const int index = tabs->indexOf(editor);
+        tabs->setTabText(index, QFileInfo(it->path).fileName() + (editor->code->isModified() ? " •" : ""));
+        tabs->setTabIcon(index, projectIcon(it->path, false));
+        tabs->setTabToolTip(index, it->path);
+        const auto oldDraft = draftFile(ws->root, oldPath);
+        if (!editor->code->isModified() ||
+            storeDraft(draftFile(ws->root, it->path), {it->disk, editor->code->text()}))
+            QFile::remove(oldDraft);
+        else
+            message("重命名已完成，但新路径的草稿副本写入失败；原副本仍保留：" + oldDraft,
+                    systemmessages::State::Error);
+        baseline(editor);
+    }
+}
+
+void ProjectWindow::renameTreeItems(const QString &path, const QString &destination) {
+    QHash<QString, QByteArray> colors;
+    for (auto it = pendingSavedColors.cbegin(); it != pendingSavedColors.cend(); ++it)
+        colors.insert(documents::renamedPath(it.key(), path, destination), it.value());
+    pendingSavedColors = std::move(colors);
+    QHash<QString, QTreeWidgetItem *> nodes;
+    for (auto it = treeNodes.cbegin(); it != treeNodes.cend(); ++it) {
+        const auto next = documents::renamedPath(it.key(), path, destination);
+        auto item = it.value();
+        if (next != it.key()) {
+            item->setData(0, Qt::UserRole + 1, next);
+            if (item->data(0, Qt::UserRole).isValid())
+                item->setData(0, Qt::UserRole, next);
+            item->setText(0, QFileInfo(next).fileName());
+            item->setToolTip(0, QDir(ws->root).filePath(next));
+        }
+        nodes.insert(next, item);
+    }
+    treeNodes = std::move(nodes);
 }

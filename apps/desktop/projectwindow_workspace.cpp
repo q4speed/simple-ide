@@ -125,7 +125,10 @@ void ProjectWindow::switchProject(const QString &path) {
         message("项目目录已失效：" + path, systemmessages::State::Warning);
         return;
     }
-    openRoot(path);
+    if (closeStillValid()) {
+        finishClose();
+        openRoot(path);
+    }
 }
 
 void ProjectWindow::openRoot(const QString &requested) {

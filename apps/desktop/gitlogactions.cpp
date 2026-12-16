@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "gitlogactions.h"
-#include "menuhelp.h"
 #include "backgroundwait.h"
 #include "gitactions.h"
+#include "gitconflicts.h"
 #include "gitquery.h"
+#include "gittransaction.h"
 #include "historyactions.h"
+#include "menuhelp.h"
 #include "systemmessages.h"
 namespace {
 bool confirm(QWidget *parent, const QString &title, const QString &message, const QStringList &parents,
@@ -63,6 +65,21 @@ void execute(QWidget *parent, QString root, QString oid, historyactions::Action 
                                                                              : "revert --abort";
     if (action != historyactions::Action::Undo && before && !before(title))
         return;
+    if (action == historyactions::Action::ContinueRevert) {
+        auto state =
+            background::read(parent, "正在核对 Revert…", [root] { return commitmodel::readState(root); });
+        if (!state)
+            return;
+        if (!state->error.isEmpty() || state->operation != "revert") {
+            QMessageBox::information(parent, title,
+                                     state->error.isEmpty() ? "当前没有待继续的 Revert。" : state->error);
+            return;
+        }
+        gitui::resolveConflicts(parent, std::move(*state));
+        if (changed)
+            changed();
+        return;
+    }
     const auto plan = background::wait(parent, "正在核对提交…", [=](auto token) {
         return historyactions::prepare(root, oid, action, token);
     });
@@ -76,31 +93,14 @@ void execute(QWidget *parent, QString root, QString oid, historyactions::Action 
                   .arg(plan.oid.left(12), plan.parents.first().left(12))
         : action == historyactions::Action::Revert
             ? QString("确认 Revert 提交 %1？\n将创建新的反向提交，保留原提交历史。").arg(oid.left(12))
-        : action == historyactions::Action::ContinueRevert
-            ? "确认继续当前 Revert？请确保冲突已解决并 git add。"
             : "确认取消当前 Revert？本次 Revert 和冲突处理中的改动将被放弃。";
     int mainline = 0;
     if (!confirm(parent, title, text, action == historyactions::Action::Revert ? plan.parents : QStringList{},
                  mainline))
         return;
-    bool ran = false;
-    auto result = background::wait(
-        parent, "正在执行 " + title + "…",
-        [&, plan, mainline](auto) {
-            return historyactions::execute(
-                plan, mainline, [&](const auto &args, const auto &env, const auto &input) {
-                    gitprocess::Result result;
-                    QMetaObject::invokeMethod(
-                        parent,
-                        [&] {
-                            ran = true;
-                            result = gitui::runOperation(parent, root, title, args, env, input);
-                        },
-                        Qt::BlockingQueuedConnection);
-                    return result;
-                });
-        },
-        false);
+    auto [result, ran] = gitui::transaction(parent, root, title, [plan, mainline](const auto &run) {
+        return historyactions::execute(plan, mainline, run);
+    });
     if (!result.error.isEmpty() && !ran) {
         systemmessages::center().publish("Git", title + " · 未执行", systemmessages::State::Warning,
                                          result.error, root);

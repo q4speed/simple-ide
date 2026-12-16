@@ -286,6 +286,11 @@ void ProjectHost::closeEvent(QCloseEvent *event) {
         bar->setCurrentIndex(index);
         select(index);
     }
+    for (const auto &session : sessions)
+        if (session->page.closeStillValid && !session->page.closeStillValid()) {
+            event->ignore();
+            return;
+        }
     persist();
     closing = true;
     for (const auto &session : sessions)

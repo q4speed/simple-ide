@@ -9,7 +9,7 @@ void check(bool value, const char *message) {
         throw std::runtime_error(message);
 }
 struct State {
-    bool allow = true, running = true;
+    bool allow = true, running = true, valid = true;
     int projectChecks = 0, exitChecks = 0, stops = 0;
 };
 int main(int argc, char **argv) {
@@ -43,7 +43,7 @@ int main(int argc, char **argv) {
                                      ++state->exitChecks;
                                      return state->allow;
                                  },
-                                 [state] { return state->running; }};
+                                 [state] { return state->running; }, [state] { return state->valid; }};
     };
     auto a = root.filePath("a"), b = root.filePath("b");
     QDir().mkpath(a);
@@ -86,6 +86,10 @@ int main(int argc, char **argv) {
         check(!host.close() && prompts == 3 && first->stops == 0 && second->stops == 0,
               "later project guard cannot partially stop earlier projects");
         second->allow = true;
+        first->running = second->running = false;
+        first->valid = false;
+        check(!host.close() && !first->stops && !second->stops, "recheck earlier drafts before final exit");
+        first->valid = first->running = second->running = true;
         answer(QMessageBox::Yes);
         check(host.close() && prompts == 4 && first->stops == 1 && second->stops == 1,
               "one application confirmation then stop all");

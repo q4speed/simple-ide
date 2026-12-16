@@ -2,12 +2,15 @@
 #include "activityicons.h"
 #include "appearance.h"
 #include "backgroundwait.h"
+#include "gittransaction.h"
 #include "changedfilesview.h"
 #include "changelists.h"
 #include "commitmessage.h"
 #include "commitmodel.h"
 #include "editor.h"
 #include "gitactions.h"
+#include "gitconflicts.h"
+#include "gitquery.h"
 #include "gitui.h"
 #include "layoutstate.h"
 #include "systemmessages.h"
@@ -318,6 +321,14 @@ class CommitDialog final : public QDialog {
                 enabled();
                 return;
             }
+            if (state.pending()) {
+                refreshing = false;
+                inputs->setEnabled(false);
+                status->setText("请先完成当前 Git 操作。");
+                gitui::resolveConflicts(this, state);
+                reject();
+                return;
+            }
             branch->setText("branch · " +
                             (state.branch.isEmpty() ? "HEAD " + state.head.left(8) : state.branch));
             QSet<QString> changed;
@@ -377,30 +388,12 @@ class CommitDialog final : public QDialog {
                 refresh();
                 return;
             }
-            bool executed = false;
             auto text = message->toPlainText();
             commitmodel::Options options{amend->isChecked(), signoff->isChecked(), author->text()};
-            auto result = background::wait(
-                this, "正在核对 commit…",
-                [this, checked, text, options, &executed](processes::Cancellation cancel) {
-                    return commitmodel::commit(
-                        checked, text, options,
-                        [this, cancel, &executed](const auto &args, const auto &env, const auto &input) {
-                            if (cancel->load())
-                                return gitprocess::Result{
-                                    -1, {}, "commit 已取消", processes::Failure::Canceled};
-                            gitprocess::Result value;
-                            QMetaObject::invokeMethod(
-                                this,
-                                [&] {
-                                    executed = true;
-                                    value = gitui::runOperation(this, root, "commit", args, env, input);
-                                },
-                                Qt::BlockingQueuedConnection);
-                            return value;
-                        });
-                },
-                false);
+            auto [result, executed] = gitui::transaction(this, root, "commit",
+                [checked, text, options](const auto &run) {
+                    return commitmodel::commit(checked, text, options, run);
+                });
             committing = false;
             inputs->setEnabled(true);
             refreshButton->setEnabled(true);
@@ -604,7 +597,7 @@ class CommitDialog final : public QDialog {
 };
 } // namespace
 void gitui::commit(QWidget *parent, const QString &root) {
-    auto repository = gitprocess::execute(root, {"rev-parse", "--show-toplevel"});
+    auto repository = gitui::query(root, {"rev-parse", "--show-toplevel"});
     if (repository.code) {
         QMessageBox::information(parent, "commit", "当前目录没有可用的 Git worktree。");
         return;

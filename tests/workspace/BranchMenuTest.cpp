@@ -31,7 +31,7 @@ int main(int argc, char **argv) {
     QStandardPaths::setTestModeEnabled(true);
     qputenv("GIT_CONFIG_GLOBAL", QFile::encodeName(settings.filePath("gitconfig")));
     qputenv("GIT_CONFIG_NOSYSTEM", "1");
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     appearance::applyUiFont();
     QTimer dismiss;
     int messages = 0;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "changelists.h"
+#include "configstore.h"
 #include "projectwindow_p.h"
 #include <QtTest>
 #include <stdexcept>
@@ -33,7 +34,7 @@ int main(int argc, char **argv) {
     QStandardPaths::setTestModeEnabled(true);
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     const auto workspaceRoot = QFileInfo(root.path()).canonicalFilePath();
     try {
         put(root.filePath("one.txt"), "one");
@@ -71,6 +72,18 @@ int main(int argc, char **argv) {
                   lists->create("Later", &group).isEmpty() &&
                   lists->move({"folder/nested/item.py"}, group).isEmpty(),
               "prepare category");
+        launches::Store configs(workspaceRoot);
+        auto local = launches::currentFileConfig("folder/nested/item.py", {});
+        local.cwd = "folder/nested";
+        local.arguments = {"folder/nested/item.py"};
+        auto shared = local;
+        shared.id = "team";
+        shared.shared = true;
+        auto sibling = local;
+        sibling.id = "sibling";
+        sibling.options["target"] = "folder-other/demo.py";
+        check(configs.save(configs.load(), {local, shared, sibling}).isEmpty(), "save run profiles");
+        const auto teamBytes = read(configs.projectFile());
         ProjectWindow w(root.path());
         w.show();
         auto treeItem = [&](const QString &path) -> QTreeWidgetItem * {
@@ -118,6 +131,12 @@ int main(int argc, char **argv) {
             check(found, "tree context menu exposes rename command");
         }
         rename("folder", "renamed");
+        auto migrated = configs.load();
+        check(migrated.configs.size() == 3 && migrated.configs[0].cwd == "renamed/nested" &&
+              migrated.configs[0].options["target"] == "renamed/nested/item.py" &&
+              migrated.configs[0].arguments == local.arguments &&
+              migrated.configs[1].options["target"] == "folder-other/demo.py" &&
+              read(configs.projectFile()) == teamBytes, "migrate local paths only");
         check(QFileInfo::exists(root.filePath("renamed/nested/item.py")) &&
                   !QFileInfo::exists(root.filePath("folder")),
               "rename directory including children");
@@ -141,6 +160,7 @@ int main(int argc, char **argv) {
         check(!QFileInfo::exists(draftFile(workspaceRoot, "folder/nested/item.py")),
               "old draft key retired after successful backup");
         rename("renamed/nested/item.py", "entry.md");
+        check(configs.load().configs.first().options["target"] == "renamed/nested/entry.md", "script rename");
         check(editor->isMarkdown() && editor->code->text().endsWith("later\n"),
               "extension rename updates presentation without resetting text");
         for (auto action : shortcuts::commands(&w))

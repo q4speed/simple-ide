@@ -23,7 +23,7 @@ int main(int argc, char **argv) {
     QTemporaryDir settings, root;
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     appearance::applyUiFont();
     int count = argc > 1 ? QString(argv[1]).toInt() : 1000;
     for (int i = 0; i < count; ++i) {

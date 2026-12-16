@@ -250,16 +250,16 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     };
     fileMenu->addSeparator();
     auto prefs = fileMenu->addAction("设置…", QKeySequence::Preferences, this,
-                                     [this, changeFont] { gitui::settings(this, ws->root, changeFont); });
+                                     [this, changeFont] { workbench::settings(this, gitui::settingsPage(ws->root), changeFont); });
     prefs->setMenuRole(QAction::PreferencesRole);
 
     auto larger = fonts->addAction("放大", this, [changeFont] { changeFont(appearance::points() + 1); });
     larger->setShortcuts({QKeySequence("Ctrl++"), QKeySequence("Ctrl+=")});
     auto smaller = fonts->addAction(
-        "缩小", this, [changeFont] { changeFont(appearance::points() - 1); }, QKeySequence("Ctrl+-"));
+        "缩小", QKeySequence("Ctrl+-"), this, [changeFont] { changeFont(appearance::points() - 1); });
     auto resetFont = fonts->addAction(
-        "恢复默认（15 pt）", this, [changeFont] { changeFont(appearance::defaultPoints); },
-        QKeySequence("Ctrl+0"));
+        "恢复默认（15 pt）", QKeySequence("Ctrl+0"), this,
+        [changeFont] { changeFont(appearance::defaultPoints); });
     auto chooseFont = fonts->addAction("设置字号…", this, [this, changeFont] {
         bool ok = false;
         auto n =
@@ -406,6 +406,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     editorTabs->confirmClose = [this](QWidget *page) { return confirm(static_cast<Editor *>(page)); };
     editorTabs->isModified = [](QWidget *page) { return static_cast<Editor *>(page)->code->isModified(); };
     editorTabs->release = [this](QWidget *page) {
+        discarded.remove(static_cast<Editor *>(page));
         docs.remove(static_cast<Editor *>(page));
         baselineRequests.remove(static_cast<Editor *>(page));
         refreshTreeColors();

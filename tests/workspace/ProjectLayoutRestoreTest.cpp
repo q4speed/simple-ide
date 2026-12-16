@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                        probe ? QString::fromLocal8Bit(argv[2]) : config.path());
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     try {
         auto path = probe ? QString::fromLocal8Bit(argv[3]) : root.path();
         path = recentprojects::normalized(path);

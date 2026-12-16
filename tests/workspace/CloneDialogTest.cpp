@@ -9,7 +9,7 @@ QByteArray git(const QString& root,QStringList args){auto result=gitprocess::exe
 void directory(QDialog* dialog,const QString& value){auto field=dialog->findChild<QLineEdit*>("cloneDirectory");field->setText(value);QMetaObject::invokeMethod(field,"textEdited",Qt::DirectConnection,Q_ARG(QString,value));}
 int main(int argc,char** argv){
     QApplication app(argc,argv);QStandardPaths::setTestModeEnabled(true);QCoreApplication::setOrganizationName("SimpleIDE.CloneTests");QTemporaryDir temp;
-    QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temp.path());gitui::applyStyle(app);appearance::applyUiFont();
+    QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temp.path());workbench::applyStyle(app);appearance::applyUiFont();
     try {
         QSettings().setValue("clone/parent",temp.path());auto source=temp.filePath("source"),dest=temp.filePath("cloned-repo"),shallow=temp.filePath("shallow-repo");QDir().mkpath(source);
         git(source,{"init","-b","main"});git(source,{"config","user.name","Fixture"});git(source,{"config","user.email","fixture@example.invalid"});

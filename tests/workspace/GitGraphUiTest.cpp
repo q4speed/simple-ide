@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
     qputenv("GIT_CONFIG_GLOBAL", QFile::encodeName(config.filePath("gitconfig")));
     qputenv("GIT_CONFIG_NOSYSTEM", "1");
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     try {
         QMenu hints;
         auto pullHint = hints.addAction("pull");

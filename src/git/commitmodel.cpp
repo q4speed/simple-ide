@@ -120,6 +120,33 @@ State readState(const QString &root) {
         state.lastAuthor = execute(root, {"log", "-1", "--format=%an <%ae>"}).text();
     }
     state.operation = pendingOperation(root);
+    for (const auto &file : state.files) {
+        if (file.conflicted())
+            state.conflicts << file.path;
+        else if (file.staged())
+            state.stagedPaths << file.path;
+    }
+    if (state.pending()) {
+        auto entries = execute(state.repositoryRoot, {"ls-files", "--stage", "-z"});
+        if (entries.code) {
+            state.error = "无法核对冲突和暂存内容。";
+            return state;
+        }
+        QByteArray marker;
+        if (!state.operation.isEmpty()) {
+            const auto name = state.operation.toUpper().replace('-', '_') + "_HEAD";
+            auto ref = execute(root, {"rev-parse", "--git-path", name});
+            QFile file(QDir(root).filePath(ref.text()));
+            if (ref.code || !file.open(QIODevice::ReadOnly)) {
+                state.error = "无法核对进行中的 Git 操作。";
+                return state;
+            }
+            marker = file.readAll();
+        }
+        const auto work = signature(state.repositoryRoot, state.conflicts, state.error);
+        state.operationSnapshot = QCryptographicHash::hash(marker + entries.out + work.toLatin1(),
+                                                          QCryptographicHash::Sha256);
+    }
     return state;
 }
 QProcessEnvironment Plan::environment() const {
@@ -156,7 +183,7 @@ PlanPtr prepare(const QString &root, QStringList paths, Source source) {
                 required << file.path;
         required.sort();
         if (source != Source::Index || paths != required) {
-            plan->error = state.operation + " 进行中，请选择 Staged 并包含全部已解决的文件。";
+            plan->error = state.operation + " 进行中，请重新打开 commit 处理冲突或继续操作。";
             return plan;
         }
     }
@@ -203,7 +230,7 @@ PlanPtr prepare(const QString &root, QStringList paths, Source source) {
                               "--pathspec-file-nul"},
                              env);
         else {
-            auto entries = execute(root, {"ls-files", "--stage", "-z"});
+            auto entries = execute(state.repositoryRoot, {"ls-files", "--stage", "-z"});
             if (entries.code) {
                 plan->error = QString::fromUtf8(entries.err);
                 return plan;

@@ -44,6 +44,7 @@ struct Discovery {
 QJsonObject encode(const Config &);
 Config decode(const QJsonObject &);
 QString projectPath(const QString &root, const QString &value);
+Config currentFileConfig(const QString &file, const QString &firstLine);
 class Registry {
     QList<Type> registered;
     QStringList errors_;
@@ -58,6 +59,8 @@ class Registry {
     QStringList choices(const Config &, const QString &root, const QString &key, QString &error,
                         processes::Cancellation = {}) const;
     Discovery discover(const QString &file, const QString &text, processes::Cancellation = {}) const;
+    bool matchesEntry(const QString &root, const Config &saved, const Config &entry) const;
+    bool renamePaths(Config &, const QString &root, const QString &before, const QString &after) const;
     Plan resolve(const QString &root, const Config &, bool debug, processes::Cancellation = {}) const;
 };
 struct ScriptHeader {

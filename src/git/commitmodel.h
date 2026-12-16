@@ -7,12 +7,18 @@ enum class Source { WorkingTree, Index };
 struct File {
     QString path;
     char index = ' ', work = ' ';
+    bool conflicted() const {
+        return index == 'U' || work == 'U' || (index == 'A' && work == 'A') || (index == 'D' && work == 'D');
+    }
     bool staged() const { return index != ' ' && index != '?'; }
 };
 struct State {
     QList<File> files;
     QString head, branch, author, lastAuthor, lastMessage, operation, error;
     QString repositoryRoot;
+    QStringList conflicts, stagedPaths;
+    QByteArray operationSnapshot;
+    bool pending() const { return !operation.isEmpty() || !conflicts.isEmpty(); }
 };
 State readState(const QString &root);
 struct Plan {

@@ -32,7 +32,7 @@ bool await(std::function<bool()> fn) {
 } // namespace
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     QCoreApplication::setOrganizationName("SimpleIDE.ChangelistDragTest");
     QTemporaryDir preferences, project;
     QSettings::setDefaultFormat(QSettings::IniFormat);

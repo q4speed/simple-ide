@@ -33,6 +33,7 @@ struct Document {
     QByteArray disk;
     bool existed = true, deleted = false, bom = false, crlf = false, compareGit = false,
          encodingSupported = true;
+    quint64 revision = 0;
 };
 
 class ProjectWindow : public QMainWindow {
@@ -40,6 +41,7 @@ class ProjectWindow : public QMainWindow {
     explicit ProjectWindow(const QString &root, QWidget *parent = nullptr);
     bool confirmProjectClose();
     bool prepareApplicationExit();
+    bool closeStillValid() const;
     bool hasRunningTasks() const;
     void stopProject();
     ~ProjectWindow() override;
@@ -69,7 +71,9 @@ class ProjectWindow : public QMainWindow {
     void message(QString s, systemmessages::State state = systemmessages::State::Info);
     void updateMode();
     bool save(Editor *e);
-    bool confirm(Editor *e);
+    bool confirm(Editor *e, bool defer = false);
+    QHash<Editor *, quint64> discarded;
+    void finishClose();
     bool canClose();
     bool canRun();
 
@@ -86,6 +90,8 @@ class ProjectWindow : public QMainWindow {
     void populateTracked(QTreeWidgetItem *item);
     void drawTree();
     void refreshTreeColors();
+    void renameOpenDocuments(const QString &, const QString &);
+    void renameTreeItems(const QString &, const QString &);
     void history(bool file, const QString &explicitPath = QString());
     void rebuildExtensions(bool force = false);
     void applyExtensions(bool force = false);

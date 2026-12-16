@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
         QThread::sleep(10);
         return 0;
     }
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     appearance::applyUiFont();
     QStandardPaths::setTestModeEnabled(true);
     QCoreApplication::setOrganizationName("SimpleIDE.LaunchUiTest");

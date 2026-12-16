@@ -11,7 +11,7 @@ int main(int argc, char **argv) {
 #ifdef Q_OS_LINUX
     QGuiApplication::setDesktopFileName("org.simpleide.desktop");
 #endif
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     appearance::applyUiFont();
     QString root = ProjectHost::startupProject(argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString{});
     if (root.isEmpty() || !QFileInfo(root).isDir())
@@ -27,7 +27,7 @@ int main(int argc, char **argv) {
             page, page->menuBar(), [page] { return page->confirmProjectClose(); },
             [page] { page->stopProject(); },
             [page](bool active, const QStringList &paths) { page->setSessionActive(active, paths); },
-            [page] { return page->prepareApplicationExit(); }, [page] { return page->hasRunningTasks(); }};
+            [page] { return page->prepareApplicationExit(); }, [page] { return page->hasRunningTasks(); }, [page] { return page->closeStillValid(); }};
     });
     layoutstate::window(&host,"application");
     shell = &host;

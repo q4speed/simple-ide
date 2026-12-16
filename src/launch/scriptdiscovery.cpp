@@ -147,6 +147,24 @@ ScriptHeader scriptHeader(const QString &file, const QString &text) {
     result.command = parts;
     return result;
 }
+Config currentFileConfig(const QString &file, const QString &firstLine) {
+    if (file.isEmpty())
+        return {};
+    Config config;
+    config.name = QFileInfo(file).fileName();
+    config.id = "current-file:" + QString(QCryptographicHash::hash(file.toUtf8(), QCryptographicHash::Sha256).toHex());
+    config.type = scriptHeader(file, firstLine).type;
+    if (config.type == "builtin.python")
+        config.options = {{"interpreter", "auto"}, {"targetKind", "script"}, {"target", file}};
+    else if (config.type == "builtin.shell")
+        config.options = {{"interpreter", "auto"}, {"script", file}};
+    else if (QFileInfo(file).isExecutable()) {
+        config.type = "builtin.executable";
+        config.options = {{"program", file}, {"adapter", "lldb-dap"}};
+    }
+    return config;
+}
+
 Discovery scriptEntries(const QString &file, const QString &text, processes::Cancellation cancel) {
     Discovery result;
     if (text.isEmpty() || text.size() > 1024 * 1024 || (cancel && cancel->load()))
@@ -184,10 +202,7 @@ Discovery scriptEntries(const QString &file, const QString &text, processes::Can
     }
     if (cancel && cancel->load())
         return {};
-    QJsonObject options =
-        header.type == "builtin.python"
-            ? QJsonObject{{"interpreter", "auto"}, {"targetKind", "script"}, {"target", file}}
-            : QJsonObject{{"interpreter", "auto"}, {"script", file}};
+    const auto options = currentFileConfig(file, text).options;
     result.entries.append({"file", QFileInfo(file).fileName(), header.type, file, start, end,
                            int(text.left(start).count('\n')), options, header.type == "builtin.python"});
     return result;

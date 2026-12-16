@@ -24,6 +24,17 @@ int main(int argc, char **argv) {
         put(root.filePath("one/two/three/deep.py"), "pass\n");
         ProjectWindow window(root.path());
         window.show();
+        QTimer::singleShot(0, &window, [&] {
+            if (auto progress = window.findChild<QProgressDialog *>("backgroundWork"))
+                progress->canceled();
+        });
+        auto ignored = background::read(&window, "cancel", [] {
+            QThread::msleep(50);
+            return 1;
+        });
+        check(!ignored, "discard read after cancel");
+        auto accepted = background::read(&window, "read", [] { return 7; });
+        check(accepted && *accepted == 7, "normal completion delivers read");
         window.open("code.py");
         auto editor = static_cast<Editor *>(window.tabs->currentWidget());
         check(editor && !editor->code->isReadOnly(), "valid document editable");
@@ -48,8 +59,30 @@ int main(int argc, char **argv) {
         check(editor->code->isModified() && editor->code->text().contains("draft") &&
                   !editor->code->text().contains("3"),
               "external reload preserves dirty draft");
-        editor->code->setModified(false);
+        window.open("one/two/three/deep.py");
+        auto second = static_cast<Editor *>(window.tabs->currentWidget());
+        second->code->append("# more");
+        QTest::qWait(1200);
+        auto backup = [&](QString path) {
+            return restoreDraft(draftFile(QDir(root.path()).canonicalPath(), path));
+        };
+        QTimer responder;
+        int prompts = 0;
+        QObject::connect(&responder, &QTimer::timeout, [&] {
+            if (auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                box->button(++prompts == 2 ? QMessageBox::Cancel : QMessageBox::Discard)->click();
+        });
+        responder.start(20);
+        check(!window.prepareApplicationExit() && prompts == 2, "cancel second discard");
+        check(backup("code.py") && backup("one/two/three/deep.py"), "cancel preserves both backups");
+        check(window.prepareApplicationExit(), "accept both discards");
+        check(backup("code.py") && backup("one/two/three/deep.py"), "defer until all projects approve");
+        second->code->append("# changed again");
+        check(!window.closeStillValid(), "edits invalidate prior decision");
+        check(window.prepareApplicationExit(), "reconfirm changed draft");
+        responder.stop();
         window.stopProject();
+        check(!backup("code.py") && !backup("one/two/three/deep.py"), "discard after final approval");
         return 0;
     } catch (const std::exception &e) {
         qCritical() << e.what();

@@ -38,7 +38,7 @@ int main(int argc, char **argv) {
     settings.setValue(key + "typescriptSdk", QString::fromLocal8Bit(argv[3]));
     settings.setValue(key + "vuePlugin", QString::fromLocal8Bit(argv[4]));
     languages::reload();
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     appearance::applyUiFont();
     QString root = QFileInfo(workspace.path()).canonicalFilePath();
     put(root + "/tsconfig.json", "{\"compilerOptions\":{\"baseUrl\":\".\",\"paths\":{\"@/*\":[\"src/"

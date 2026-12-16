@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
     QTemporaryDir root, config;
     QCoreApplication::setOrganizationName("SimpleIDE.GitAddPreviewTest");
     QStandardPaths::setTestModeEnabled(true);
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     appearance::applyUiFont();
     qputenv("GIT_CONFIG_GLOBAL", QFile::encodeName(config.filePath("gitconfig")));
     qputenv("GIT_CONFIG_NOSYSTEM", "1");

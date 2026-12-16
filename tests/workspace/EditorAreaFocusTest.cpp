@@ -37,7 +37,7 @@ int main(int argc, char **argv) {
     QStandardPaths::setTestModeEnabled(true);
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
-    gitui::applyStyle(app);
+    workbench::applyStyle(app);
     QPointer<Console> console;
     try {
         for (auto name : {"first.txt", "second.txt", "preview.md"}) {
