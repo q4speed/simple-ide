@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "dialogui.h"
 #include "imagepreview.h"
+#include "asyncresult.h"
+#include "commitmodel.h"
 #include "projectwindow_p.h"
 #include "terminalview.h"
 bool ProjectWindow::confirmProjectClose() {
@@ -250,6 +252,40 @@ void ProjectWindow::message(QString s, systemmessages::State state) {
     systemmessages::center().publish("工作区", s, state, {}, ws ? ws->root : QString{});
 }
 
+void ProjectWindow::openRevisionDiff(QString path, QString parent, QString oid) {
+    if (!ws)
+        return;
+    const auto key = oid + "/" + path;
+    for (int i = 0; i < tabs->count(); ++i) {
+        if (tabs->widget(i)->property("revisionDiff").toString() == key) {
+            tabs->setCurrentIndex(i);
+            return;
+        }
+    }
+    auto editor = new Editor;
+    editor->setProperty("revisionDiff", key);
+    editor->code->setReadOnly(true);
+    auto root = ws->root;
+    auto revisions = (parent.isEmpty() ? QString("空版本") : parent.left(10)) + "  →  " + oid.left(10);
+    auto title = "Diff · " + QFileInfo(path).fileName() + " · " + oid.left(8);
+    int index = tabs->addTab(editor, projectIcon(path, false), title);
+    tabs->setTabToolTip(index, path + "\n" + revisions);
+    tabs->setCurrentIndex(index);
+    editor->code->setText("正在读取提交版本…");
+    tasks::read(editor, [root, parent, oid, path] {
+        return commitmodel::previewTrees(root, parent, oid, path);
+    }, [this, editor, root, path, revisions](commitmodel::Preview result) {
+        if (tabs->indexOf(editor) < 0)
+            return;
+        if (!result.text) {
+            editor->code->setText(result.error.isEmpty() ? result.notice.trimmed() : result.error);
+            return;
+        }
+        editor->viewChanged = [this] { updateMode(); };
+        editor->loadRevisionDiff(QDir(root).filePath(path), result.before, result.after, revisions);
+    });
+}
+
 void ProjectWindow::updateMode() {
     if (!ws)
         return;
@@ -273,9 +309,15 @@ void ProjectWindow::updateMode() {
             usable = e && docs.contains(e);
         else if (action->text() == "展开原文")
             usable = e && e->hasOriginalChanges();
+        if (e && e->property("revisionDiff").isValid() && action->text() == "左右对比")
+            usable = false;
         action->setVisible(usable);
     }
     if (e && !docs.contains(e)) {
+        if (e->property("revisionDiff").isValid()) {
+            mode->setText("  Git Diff · 只读   /   " + e->property("revisionDiff").toString().section('/', 1));
+            return;
+        }
         auto dependency = e->property("navigationPath").toString();
         mode->setText(dependency.isEmpty() ? QString("  最近修改 · 只读")
                                            : "  依赖文件 · 只读   /   " + dependency);

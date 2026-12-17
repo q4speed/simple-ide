@@ -127,8 +127,18 @@ Editor::Editor() {
     static QThreadPool comparisonPool;static bool poolReady=false;if(!poolReady){poolReady=true;comparisonPool.setMaxThreadCount(2);}
     diffTask=new LatestTask<DiffInput,DiffOutput>(this,&comparisonPool,[](DiffInput input,processes::Cancellation cancel){return DiffOutput{compareDetailed(input.before,input.after,cancel),input.revision};});
     diffTask->completed=[this](DiffOutput output){if(output.revision!=revision||output.result.canceled)return;
-        if(!output.result.error.isEmpty()){hunks.clear();diffRevision=0;paintHunks();if(syntaxDiagnostic)syntaxDiagnostic("diff · "+output.result.error);return;}
-        hunks=std::move(output.result.hunks);diffMapping=diffScrollMapping(hunks,leftCode->lines(),code->lines());diffRevision=revision;requestScrollSync(ScrollSource::Current);reviewPopup->hide();selected=-1;paintHunks();if(viewChanged)viewChanged();
+        if(!output.result.error.isEmpty()){hunks.clear();diffRevision=0;paintHunks();if(revisionSummary)revisionSummary->setText(output.result.error);if(syntaxDiagnostic)syntaxDiagnostic("diff · "+output.result.error);return;}
+        hunks=std::move(output.result.hunks);diffMapping=diffScrollMapping(hunks,leftCode->lines(),code->lines());diffRevision=revision;requestScrollSync(ScrollSource::Current);reviewPopup->hide();selected=-1;paintHunks();
+        if (revisionSummary) {
+            revisionSummary->setText(QString("%1 处差异").arg(hunks.size()));
+            if (!hunks.isEmpty()) {
+                selected = 0;
+                code->setCursorPosition(qBound(0, hunks.first().line, code->lines() - 1), 0);
+                code->SendScintilla(QsciScintilla::SCI_VERTICALCENTRECARET);
+                requestScrollSync(ScrollSource::Current);
+            }
+        }
+        if(viewChanged)viewChanged();
     };
     // UPDATEUI may run inside Scintilla's paint event. Scrolling another native
     // widget there re-enters Cocoa's backing store while it is being painted.
@@ -323,6 +333,10 @@ void Editor::applyFont() {
     code->setMarginWidth(0, "00000");
     originalView->setFont(font);
     leftCode->setFont(font);
+    if (revisionSummary) {
+        leftCode->setMarginsFont(font);
+        leftCode->setMarginWidth(0, "00000");
+    }
     if(leftCode->lexer())leftCode->lexer()->setFont(font);
     configureOriginalStyles();
     for(auto view:{code,leftCode,originalView}){
@@ -370,13 +384,52 @@ void Editor::clearBaseline() {
     paintHunks();
     if(viewChanged)viewChanged();
 }
+void Editor::loadRevisionDiff(const QString &path, const QString &before, const QString &after,
+                              const QString &revisions) {
+    auto bar = new QHBoxLayout;
+    bar->setContentsMargins(10, 4, 10, 4);
+    auto refs = new QLabel(revisions);
+    refs->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    bar->addWidget(refs);
+    bar->addStretch();
+    revisionSummary = new QLabel("正在对比…");
+    revisionSummary->setObjectName("revisionSummary");
+    revisionSummary->setTextFormat(Qt::PlainText);
+    bar->addWidget(revisionSummary);
+    for (int delta : {-1, 1}) {
+        auto button = new QToolButton;
+        button->setText(delta < 0 ? "↑" : "↓");
+        button->setToolTip(delta < 0 ? "上一处改动" : "下一处改动");
+        button->setAccessibleName(button->toolTip());
+        connect(button, &QToolButton::clicked, this, [this, delta] { navigate(delta); });
+        bar->addWidget(button);
+    }
+    static_cast<QVBoxLayout *>(layout())->insertLayout(0, bar);
+    leftCode->setMarginType(0, QsciScintilla::NumberMargin);
+    leftCode->setMarginLineNumbers(0, true);
+    leftCode->setMarginWidth(1, 0);
+    for (auto [id, color] : {std::pair{3, theme::diffModifiedBackground},
+                             std::pair{7, theme::diffRemovedBackground}}) {
+        leftCode->markerDefine(QsciScintilla::Background, id);
+        leftCode->setMarkerBackgroundColor(QColor(color), id);
+    }
+    load(path, after, true, false);
+    code->setCaretLineVisible(false);
+    setBaseline(before);
+    leftCode->show();
+}
 void Editor::setBaseline(QString text) {
     changeOverview->setChanges({}, code->lines());
     baseline = std::move(text);
     leftCode->setText(*baseline);
     leftCode->SendScintilla(QsciScintilla::SCI_COLOURISE,0,-1);
     ++revision;
-    debounce.start();
+    if (revisionSummary) {
+        debounce.stop();
+        schedule();
+    } else {
+        debounce.start();
+    }
 }
 void Editor::schedule(){if(baseline)diffTask->submit({*baseline,code->text(),revision});}
 Editor::~Editor(){reviewPopup->removeEventFilter(this);}
@@ -443,13 +496,20 @@ QByteArray Editor::originalStyles(const Hunk& h)const{
 void Editor::paintHunks(){
     changeOverview->setChanges(diffRevision == revision ? hunks : QList<Hunk>{}, code->lines());
     for(int id:{1,3,4,5,6})code->markerDeleteAll(id);
+    if (revisionSummary) {
+        leftCode->markerDeleteAll(3);
+        leftCode->markerDeleteAll(7);
+    }
     for(int i=0;i<hunks.size();++i){
         const auto& h=hunks[i];
+        if (revisionSummary)
+            for (int n = 0; n < h.old.size(); ++n)
+                leftCode->markerAdd(h.oldLine + n, n < h.count ? 3 : 7);
         int marker=h.old.isEmpty()?4:h.count==0?5:1;
         if(!h.count)code->markerAdd(qBound(0,h.line,code->lines()-1),marker);
         for(int n=0;n<h.count;++n){
             code->markerAdd(h.line+n,marker);
-            if(popupHunk==i)code->markerAdd(h.line+n,n<h.old.size()?3:6);
+            if(revisionSummary || popupHunk==i)code->markerAdd(h.line+n,n<h.old.size()?3:6);
         }
     }
 }
@@ -500,6 +560,7 @@ void Editor::navigate(int delta) {
 }
 
 void Editor::toggleSideBySide() {
+    if (revisionSummary) return;
     if(markdown)setMarkdownMode(0);
     if (leftCode->isVisible()) {
         leftCode->hide();

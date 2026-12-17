@@ -363,7 +363,12 @@ Preview preview(PlanPtr plan, const QString &path) {
         value.error = plan ? plan->error : "没有可用快照";
         return value;
     }
-    auto before = readBlob(plan->root, plan->head, path), after = readBlob(plan->root, plan->tree, path);
+    return previewTrees(plan->root, plan->head, plan->tree, path);
+}
+Preview previewTrees(const QString &root, const QString &beforeTree, const QString &afterTree,
+                     const QString &path) {
+    Preview value;
+    auto before = readBlob(root, beforeTree, path), after = readBlob(root, afterTree, path);
     if (!before.error.isEmpty() || !after.error.isEmpty()) {
         value.error = before.error + after.error;
         return value;

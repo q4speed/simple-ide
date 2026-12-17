@@ -28,6 +28,8 @@ public:
     void setMarkdownMode(int mode);
     void setFilePath(const QString &path, bool allowMarkdown=true);
     void load(const QString &path, const QString &text, bool readOnly,bool allowMarkdown=true);
+    void loadRevisionDiff(const QString &path, const QString &before, const QString &after,
+                          const QString &revisions);
     void setBaseline(QString text);
     void clearBaseline();
     void showFind();
@@ -78,6 +80,7 @@ public:
     QsciScintilla *leftCode;
     QWidget* findBar;QLineEdit* findInput;
     QFrame* reviewPopup;
+    QLabel *revisionSummary = nullptr;
     QLabel* reviewTitle;
     QsciScintilla* originalView;
     int popupHunk=-1;

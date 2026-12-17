@@ -51,5 +51,7 @@ struct Preview {
     QString before, after, notice, error;
     bool text = false;
 };
+Preview previewTrees(const QString &root, const QString &beforeTree, const QString &afterTree,
+                     const QString &path);
 Preview preview(PlanPtr plan, const QString &path);
 } // namespace commitmodel

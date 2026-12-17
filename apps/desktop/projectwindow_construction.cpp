@@ -494,6 +494,9 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
         if(!tabs->count()&&focusGuard)focusGuard->restore();
     });
 
+    console->openRevisionDiff = [this](QString path, QString parent, QString oid) {
+        openRevisionDiff(path, parent, oid);
+    };
     console->openLocation = [this](QString path, int line) {
         auto rel = QDir(ws->root).relativeFilePath(path);
         if (!rel.startsWith("../") && QFileInfo::exists(path)) {

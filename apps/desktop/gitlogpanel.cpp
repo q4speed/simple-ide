@@ -217,20 +217,46 @@ struct GitLogPanel::Impl {
             details->clear();
             detailTask->submit({root, item->data(0, Qt::UserRole).toString()});
         });
-        QObject::connect(files, &QTreeView::doubleClicked, view, [this](const QModelIndex &item) {
-            if (!item.data(Qt::UserRole).isValid())
-                return;
-            auto relative = item.data(Qt::UserRole).toString();
-            auto absolute = QDir::cleanPath(QDir(root).absoluteFilePath(relative));
-            if (relative.isEmpty() || QDir::isAbsolutePath(relative) || relative == ".." ||
-                relative.startsWith("../"))
-                return;
+        auto workspaceFile = [this](const QString &relative) {
+            auto absolute = QDir(root).absoluteFilePath(relative);
             if (!QFileInfo(absolute).isFile()) {
                 status->setText("当前工作区中不存在此文件：" + relative);
                 return;
             }
             if (view->openFile)
                 view->openFile(absolute);
+        };
+        auto filePath = [this](const QModelIndex &item) {
+            auto relative = item.data(Qt::UserRole).toString();
+            if (files->loading() || selected.oid.isEmpty() || QDir::isAbsolutePath(relative) ||
+                relative.split('/').contains(".."))
+                return QString{};
+            return relative;
+        };
+        QObject::connect(files, &QTreeView::doubleClicked, view, [this, filePath, workspaceFile](const QModelIndex &item) {
+            auto path = filePath(item);
+            if (path.isEmpty())
+                return;
+            if (view->openRevisionDiff)
+                view->openRevisionDiff(path, selected.parent, selected.oid);
+            else
+                workspaceFile(path);
+        });
+        files->setContextMenuPolicy(Qt::CustomContextMenu);
+        QObject::connect(files, &QWidget::customContextMenuRequested, view, [this, filePath, workspaceFile](QPoint point) {
+            auto path = filePath(files->indexAt(point));
+            if (path.isEmpty())
+                return;
+            QMenu menu(files);
+            if (view->openRevisionDiff)
+                menu.addAction("Show Diff", view, [this, path, parent = selected.parent, oid = selected.oid] {
+                    view->openRevisionDiff(path, parent, oid);
+                });
+            if (view->openFile) {
+                auto open = menu.addAction("打开工作区文件", view, [workspaceFile, path] { workspaceFile(path); });
+                open->setEnabled(QFileInfo(QDir(root).filePath(path)).isFile());
+            }
+            menu.exec(files->viewport()->mapToGlobal(point));
         });
     }
     void load() {

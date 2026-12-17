@@ -44,6 +44,7 @@ void Console::ensureGit(const QString &directory) {
     log->repositoryChanged = [this] { refreshLocalChanges(); if (repositoryChanged) repositoryChanged(); };
     log->setObjectName("gitLogPanel");
     log->setProperty("gitPage", "log");
+    log->openRevisionDiff = openRevisionDiff;
     log->openFile = [this](QString path) {
         if (openLocation)
             openLocation(path, 0);

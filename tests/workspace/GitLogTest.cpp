@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "changedfilesview.h"
+#include "commitmodel.h"
 #include "gitlogpanel.h"
 #include "logmodel.h"
 #include "projectwindow_p.h"
@@ -44,7 +45,7 @@ int main(int argc, char **argv) {
         git(root.path(), {"config", "user.name", "Fixture"});
         git(root.path(), {"config", "user.email", "fixture@example.invalid"});
         QDir().mkpath(root.filePath("new"));
-        put(root.filePath("new/literal[1].txt"), "first\n");
+        put(root.filePath("new/literal[1].txt"), "title: First\nowner: Team\nstatus: Draft\nnotes: Internal\n");
         put(root.filePath("new/literal1.txt"), "other\n");
         Workspace ws(root.path(), storage.path());
         auto scan = ws.scan();
@@ -57,7 +58,7 @@ int main(int argc, char **argv) {
               "add turns only selected file green");
         git(root.path(), {"commit", "-m", "first commit"});
         auto initial = QString::fromLatin1(git(root.path(), {"rev-parse", "HEAD"}));
-        put(root.filePath("new/literal[1].txt"), "second\n");
+        put(root.filePath("new/literal[1].txt"), "title: Second\nowner: Team\nstatus: Draft\nnotes: Internal\ncategory: Project\n");
         git(root.path(), {"add", "--", "new/literal[1].txt"});
         for (QString dir : {"src/main", "src/test"}) {
             QDir().mkpath(root.filePath(dir));
@@ -80,6 +81,10 @@ int main(int argc, char **argv) {
         detail = gitlog::detail(root.path(), second);
         check(detail.parent == initial && detail.files.first().status == 'M',
               "commit compared with first parent");
+        auto added = commitmodel::previewTrees(root.path(), {}, initial, "new/literal[1].txt");
+        check(added.text && added.before.isEmpty() && added.after == "title: First\nowner: Team\nstatus: Draft\nnotes: Internal\n", "root commit diff");
+        auto removed = commitmodel::previewTrees(root.path(), second, initial, "src/test/example.txt");
+        check(removed.text && removed.before == "example\n" && removed.after.isEmpty(), "removed file diff");
         auto nested = gitlog::detail(root.filePath("new"), second);
         check(nested.files.size() == 1 && nested.files.first().path == "literal[1].txt",
               "nested workspace uses relative paths");
@@ -160,6 +165,7 @@ int main(int argc, char **argv) {
         git(root.path(), {"reset", "HEAD", "--", "new/literal1.txt"});
         check(await([&] { return colour() == theme::gitFileColor('?'); }),
               "tree returns pale red after unstage");
+        check(QFile::remove(root.filePath("new/literal[1].txt")), "remove workspace copy");
         for (auto action : shortcuts::commands(&window))
             if (action->property("commandId") == "gitHistory") {
                 action->trigger();
@@ -176,10 +182,29 @@ int main(int argc, char **argv) {
         QTest::mouseClick(changed->viewport(), Qt::LeftButton, Qt::NoModifier, position);
         QTest::mouseDClick(changed->viewport(), Qt::LeftButton, Qt::NoModifier, position);
         check(await([&] {
-                  return window.tabs->count() == 1 && window.tabs->tabToolTip(0) == "new/literal[1].txt";
+                  auto page = dynamic_cast<Editor *>(window.tabs->currentWidget());
+                  return window.tabs->count() == 1 && page && page->hasChanges() &&
+                         window.tabs->tabToolTip(0).contains(second.left(10));
               }),
               "double click opens editor tab through project presenter");
         auto editor = static_cast<Editor *>(window.tabs->currentWidget());
+        auto left = editor->findChild<QsciScintilla *>("originalDocument");
+        check(left && left->isVisible() && left->isReadOnly() && editor->code->isReadOnly(),
+              "both revisions are visible and read only");
+        check(left->text() == "title: First\nowner: Team\nstatus: Draft\nnotes: Internal\n" && editor->code->text() == "title: Second\nowner: Team\nstatus: Draft\nnotes: Internal\ncategory: Project\n",
+              "historical contents independent of working tree");
+        check((left->markersAtLine(0) & (1 << 3)) && (editor->code->markersAtLine(0) & (1 << 3)),
+              "changed lines highlighted on both sides");
+        check(editor->code->markersAtLine(4) & (1 << 6), "added line highlighted");
+        editor->navigate(1);
+        int nextLine, nextColumn;
+        editor->code->getCursorPosition(&nextLine, &nextColumn);
+        check(nextLine == 4, "next difference jumps past unchanged context");
+        editor->navigate(-1);
+        editor->code->getCursorPosition(&nextLine, &nextColumn);
+        check(nextLine == 0, "previous difference returns to first hunk");
+        if (argc > 1)
+            window.grab().save(QString::fromLocal8Bit(argv[1]));
         editor->code->setCursorPosition(0, 3);
         QTest::mouseDClick(changed->viewport(), Qt::LeftButton, Qt::NoModifier, position);
         int line, column;
@@ -188,8 +213,6 @@ int main(int argc, char **argv) {
               "reopening keeps existing tab and cursor");
         window.stopProject();
         window.hide();
-        if (argc > 1)
-            panel.grab().save(QString::fromLocal8Bit(argv[1]));
         auto ephemeral = new GitLogPanel(root.path());
         delete ephemeral;
         QTest::qWait(150);

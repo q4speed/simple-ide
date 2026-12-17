@@ -33,6 +33,7 @@ class Console : public QWidget {
     QList<int> breakpointLines(const QString &path) const { return breakpoints.value(path); }
     void stopAll();
     std::function<void(QString, int)> openLocation;
+    std::function<void(QString path, QString parent, QString oid)> openRevisionDiff;
 
   private:
     QTabWidget *tabs;
