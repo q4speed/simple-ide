@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(SimpleIDE VERSION 0.1.94 LANGUAGES C CXX)
+project(SimpleIDE VERSION 0.1.95 LANGUAGES C CXX)
 add_library(ide_review src/review/ChangeTree.cpp)
 target_compile_features(ide_review PUBLIC cxx_std_20)
 target_include_directories(ide_review PUBLIC src)

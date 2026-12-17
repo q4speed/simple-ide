@@ -70,7 +70,6 @@ public:
     void highlight(const QString &path);
     void configureSyntax(QsciScintilla* target,const QString& path,bool original);
     void configureOriginalStyles();
-    void configureChangeMarkers();
     QByteArray originalStyles(const Hunk& h)const;
     struct DiffInput {QString before,after;quint64 revision;};
     struct DiffOutput {ReviewResult result;quint64 revision;};

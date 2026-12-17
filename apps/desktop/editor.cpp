@@ -25,6 +25,46 @@
 #include <QtConcurrent>
 
 namespace {
+// Scintilla retains the line markers for hit testing. Paint each visible run once,
+// including one row beyond either edge so scrolling never creates a false end cap.
+class SourceView final : public QsciScintilla {
+    void paintEvent(QPaintEvent *event) override {
+        QsciScintilla::paintEvent(event);
+        const int x = marginWidth(0);
+        const int width = marginWidth(1);
+        if (!event->rect().intersects(QRect(x, 0, width, viewport()->height())))
+            return;
+        const int height = SendScintilla(SCI_TEXTHEIGHT, 0);
+        if (height <= 0)
+            return;
+        const int first = firstVisibleLine();
+        const int count = lines();
+        const unsigned mask = marginMarkerMask(1);
+        const int last = (viewport()->height() + height - 1) / height;
+        QPainter painter(viewport());
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        int start = 0;
+        unsigned run = 0;
+        for (int row = first > 0 ? -1 : 0; row <= last + 1; ++row) {
+            const int line = SendScintilla(SCI_DOCLINEFROMVISIBLE, first + row);
+            const unsigned marker = row <= last && line >= 0 && line < count
+                                        ? markersAtLine(line) & mask : 0;
+            if (marker == run)
+                continue;
+            if (run) {
+                painter.setBrush(QColor(run & (1 << 5) ? theme::diffRemoved
+                                        : run & (1 << 4) ? theme::diffAdded : theme::diffModified));
+                painter.drawRoundedRect(QRectF(x + (width - theme::diffBarWidth) / 2.0,
+                                               start * height + theme::diffBarInset, theme::diffBarWidth,
+                                               (row - start) * height - 2 * theme::diffBarInset),
+                                        theme::diffBarRadius, theme::diffBarRadius);
+            }
+            start = row;
+            run = marker;
+        }
+    }
+};
 } // namespace
 
 Editor::Editor() {
@@ -101,7 +141,7 @@ Editor::Editor() {
     leftCode->setUtf8(true);
     split->addWidget(leftCode);
     leftCode->hide();
-    auto view = new QsciScintilla;
+    auto view = new SourceView;
     code = view;
     code->setFrameShape(QFrame::NoFrame);
     auto currentPane = new QWidget;
@@ -200,11 +240,12 @@ Editor::Editor() {
     code->setMarginType(1, QsciScintilla::SymbolMargin);
     code->setMarginMarkerMask(1,(1<<1)|(1<<4)|(1<<5));
     code->setMarginWidth(1,theme::diffMarkerWidth);
+    for (int id : {1, 4, 5})
+        code->markerDefine(QsciScintilla::Invisible, id);
     code->setMarginType(2,QsciScintilla::SymbolMargin);
     code->setMarginMarkerMask(2,1<<2);code->setMarginWidth(2,8);
     code->setMarginSensitivity(1, true);
     runGutter=new RunGutter(code);runGutter->activate=[this](launches::Entry entry,launches::EntryAction action){if(runEntry)runEntry(entry,action);};
-    configureChangeMarkers();
     for(auto [id,color]:{std::pair{3,theme::diffModifiedBackground},std::pair{6,theme::diffAddedBackground}}){
         code->markerDefine(QsciScintilla::Background,id);code->setMarkerBackgroundColor(QColor(color),id);
     }
@@ -301,19 +342,6 @@ void Editor::configureSyntax(QsciScintilla* target,const QString& path,bool orig
     editorpresentation::functions(target, cpp, original);
     if (original) editorpresentation::functions(originalView, cpp, true);
 }
-void Editor::configureChangeMarkers(){
-    const int lineHeight=qMax(8,int(code->SendScintilla(QsciScintilla::SCI_TEXTHEIGHT,0)));
-    for(auto [id,color]:{std::pair{1,theme::diffModified},std::pair{4,theme::diffAdded},std::pair{5,theme::diffRemoved}}){
-        QPixmap marker(theme::diffMarkerWidth,lineHeight);marker.fill(Qt::transparent);
-        QPainter painter(&marker);painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(Qt::NoPen);painter.setBrush(QColor(color));
-        const qreal x=(theme::diffMarkerWidth-theme::diffBarWidth)/2.0;
-        painter.drawRoundedRect(QRectF(x,theme::diffBarInset,theme::diffBarWidth,lineHeight-2*theme::diffBarInset),
-                                theme::diffBarRadius,theme::diffBarRadius);
-        painter.end();
-        code->markerDefine(marker,id);
-    }
-}
 void Editor::applyShortcuts(QWidget* commandsOwner){
     for(auto view:{code,leftCode,originalView})editorcommands::apply(view,commandsOwner?commandsOwner:shortcuts::owner(this));
 }
@@ -347,7 +375,6 @@ void Editor::applyFont() {
         view->SendScintilla(QsciScintilla::SCI_SETEXTRAASCENT,extra/2);
         view->SendScintilla(QsciScintilla::SCI_SETEXTRADESCENT,extra-extra/2);
     }
-    configureChangeMarkers();
     markdownPreview->applyFont();
     if(markdown&&markdownPreview->isVisible())updateMarkdown();
     paintHunks();

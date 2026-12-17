@@ -63,7 +63,7 @@ int main(int argc, char **argv) {
         editor.code->getCursorPosition(&line, &column);
         check(line == 800 && editor.code->firstVisibleLine() > 700,
               "overview click must move caret and viewport to distant change");
-        if (argc > 1) editor.grab().save(QString::fromLocal8Bit(argv[1]));
+
         const int gutterX = editor.code->marginWidth(0) + 2;
         const int changedY = editor.code->SendScintilla(QsciScintilla::SCI_POINTYFROMPOSITION, 0,
                                                        editor.code->positionFromLineIndex(800, 0)) + 4;
@@ -93,6 +93,35 @@ int main(int argc, char **argv) {
         QTest::mouseClick(bar, Qt::LeftButton, Qt::NoModifier, target);
         editor.code->getCursorPosition(&line, &column);
         check(line == 0, "pending recomputation must not navigate using stale hunks");
+
+        editor.load("file.cpp", "void update() {\n    load();\n    validate();\n    save();\n"
+                    "    refresh();\n    notify();\n    finish();\n    return;\n}", false);
+        editor.setBaseline("void update() {\n    refresh();\n    report();\n    exit();\n    return;\n    reset();\n}");
+        timer.restart();
+        while (!editor.hasChanges() && timer.elapsed() < 4000)
+            QTest::qWait(20);
+        check(editor.hasChanges(), "multi-line changes computed");
+        app.processEvents();
+        auto viewport = editor.code->viewport();
+        const int height = editor.code->SendScintilla(QsciScintilla::SCI_TEXTHEIGHT, 0);
+        const auto image = viewport->grab().toImage();
+        if (argc > 1)
+            editor.grab().save(QString::fromLocal8Bit(argv[1]));
+        auto pixel = [&](int y) {
+            return image.pixelColor(qRound(gutterX * image.devicePixelRatio()),
+                                    qRound(y * image.devicePixelRatio()));
+        };
+        auto continuous = [&](int first, int end, const QColor &color) {
+            for (int y = first * height + 4; y < end * height - 4; ++y)
+                check(pixel(y) == color, "gutter must not break between adjacent lines");
+            check(pixel(first * height) != color && pixel(end * height - 1) != color,
+                  "only outer ends retain insets");
+        };
+        continuous(1, 4, QColor(theme::diffAdded));
+        continuous(5, 7, QColor(theme::diffModified));
+        continuous(8, 9, QColor(theme::diffRemoved));
+        QTest::mouseClick(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(gutterX, 6 * height + 1));
+        check(editor.findChild<QFrame *>("changeReview")->isVisible(), "whole blue bar opens original");
     } catch (const std::exception &error) {
         qCritical() << error.what();
         return 1;
