@@ -68,7 +68,7 @@ int main(int argc, char **argv) {
             put(root.filePath(dir + "/example.txt"), "example\n");
         }
         git(root.path(), {"add", "--", "src"});
-        git(root.path(), {"commit", "-m", "second commit"});
+        git(root.path(), {"commit", "-m", "second commit", "-m", "More context\non two lines"});
         auto second = QString::fromLatin1(git(root.path(), {"rev-parse", "HEAD"}));
         git(root.path(), {"tag", "v1"});
         git(root.path(), {"add", "--", "new/literal1.txt"});
@@ -103,6 +103,10 @@ int main(int argc, char **argv) {
                          files->findPath("new/literal[1].txt").isValid();
               }),
               "panel loads changed files asynchronously");
+        auto footer = panel.findChild<QLabel *>("gitLogDetails");
+        check(footer && footer->text() == second.left(12) + " · More context on two lines" &&
+                  footer->toolTip() == second + "\n\nMore context\non two lines",
+              "footer omits the subject and keeps a single line with the commit body");
         QString opened;
         auto header = commits->header();
         check(!header->stretchLastSection(), "Git Log has no forced last-column fill");
@@ -142,7 +146,7 @@ int main(int argc, char **argv) {
               "commit text filter");
         panel.findChild<QLineEdit *>("gitLogFilter")->clear();
         check(await([&] {
-                  return panel.findChild<QLabel *>("gitLogDetails")->text().contains("first commit");
+                  return footer->text() == initial.left(12) && footer->toolTip() == initial;
               }),
               "selection after filtering loads details");
         ProjectWindow window(root.path());

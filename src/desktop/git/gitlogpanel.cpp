@@ -458,11 +458,16 @@ struct GitLogPanel::Impl {
         }
         files->setEntries(QFileInfo(root).fileName(), std::move(entries));
         updating = false;
-        auto message = selected.message.left(600);
-        if (selected.message.size() > 600)
-            message += "…";
-        details->setText(selected.oid.left(12) + " · " + message);
-        details->setToolTip(selected.message.left(16384));
+        QString summary = selected.oid.left(12);
+        QString tooltip = selected.oid;
+        if (!selected.body.isEmpty()) {
+            summary += " · " + selected.body.left(600).simplified();
+            if (selected.body.size() > 600)
+                summary += "…";
+            tooltip += "\n\n" + selected.body.left(16384);
+        }
+        details->setText(summary);
+        details->setToolTip(tooltip);
         if (!selected.error.isEmpty())
             status->setText(selected.error);
     }

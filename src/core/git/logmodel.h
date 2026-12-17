@@ -29,7 +29,7 @@ struct File {
     char status = 'M';
 };
 struct Detail {
-    QString oid, parent, message, error;
+    QString oid, parent, body, error;
     QList<File> files;
 };
 Log read(const Query &, processes::Cancellation = {});

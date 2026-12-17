@@ -117,14 +117,14 @@ Detail detail(const QString &root, const QString &oid, processes::Cancellation c
         value.error = "无效 commit OID";
         return value;
     }
-    auto message = gitprocess::execute(root, {"show", "-s", "--format=%P%x00%B", oid}, {}, {}, cancel);
+    auto message = gitprocess::execute(root, {"show", "-s", "--format=%P%x00%b", oid}, {}, {}, cancel);
     if (message.code) {
         value.error = error(message);
         return value;
     }
     auto split = message.out.indexOf('\0');
     value.parent = QString::fromLatin1(message.out.left(split)).section(' ', 0, 0).trimmed();
-    value.message = QString::fromUtf8(message.out.mid(split + 1)).trimmed();
+    value.body = QString::fromUtf8(message.out.mid(split + 1)).trimmed();
     QStringList args{"--literal-pathspecs"};
     if (value.parent.isEmpty())
         args << "diff-tree" << "--root" << "--no-commit-id" << "-r" << "--name-status" << "--relative"
