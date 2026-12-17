@@ -6,6 +6,11 @@
 #include <QtTest>
 #include <stdexcept>
 namespace {
+#ifdef Q_OS_MACOS
+constexpr auto interruptModifier = Qt::MetaModifier;
+#else
+constexpr auto interruptModifier = Qt::ControlModifier;
+#endif
 void check(bool ok, const char *why) {
     if (!ok)
         throw std::runtime_error(why);
@@ -45,6 +50,37 @@ int main(int argc, char **argv) {
     console.resize(1000, 450);
     console.show();
     try {
+#ifdef Q_OS_MACOS
+        if (app.arguments().contains("--clipboard")) {
+            TerminalView view;
+            view.resize(800, 300);
+            view.show();
+            view.activateWindow();
+            view.setFocus();
+            check(await([&] { return view.hasFocus(); }), "terminal focused");
+            view.receive("copy 中文");
+            auto area = view.viewport();
+            QTest::mousePress(area, Qt::LeftButton, Qt::NoModifier, QPoint(11, 12));
+            QTest::mouseMove(area, QPoint(200, 12));
+            QTest::mouseRelease(area, Qt::LeftButton, Qt::NoModifier, QPoint(200, 12));
+            const QString expected = "copy 中文";
+            check(view.selectedText() == expected, "mouse selection");
+            QSignalSpy sent(&view, &TerminalView::inputGenerated);
+            QTest::keyPress(&view, Qt::Key_Control);
+            check(view.hasFocus() && view.selectedText() == expected, "Command preserves focus and selection");
+            QTest::keyRelease(&view, Qt::Key_Control);
+            QTest::keyClick(&view, Qt::Key_C, Qt::ControlModifier);
+            check(sent.isEmpty() && QApplication::clipboard()->text() == expected, "Command+C copies without SIGINT");
+            QTest::keyClick(&view, Qt::Key_V, Qt::ControlModifier);
+            check(sent.size() == 1 && sent.last()[0].toByteArray() == expected.toUtf8() && view.hasFocus(),
+                  "Command+V pastes UTF-8 once");
+            QTest::keyClick(&view, Qt::Key_C, interruptModifier);
+            check(sent.size() == 2 && sent.last()[0].toByteArray() == QByteArray(1, char(3)), "physical Control+C");
+            QTest::keyClick(&view, Qt::Key_C, Qt::ControlModifier);
+            check(sent.size() == 2 && QApplication::clipboard()->text() == expected, "empty copy preserves clipboard");
+            return 0;
+        }
+#endif
         auto shells = terminals::shells();
         check(!shells.isEmpty(), "available shell");
 #ifndef Q_OS_WIN
@@ -71,7 +107,7 @@ int main(int argc, char **argv) {
             parser.receive(QString::fromUtf8("中文终端").toUtf8());
             check(parser.screenText().trimmed() == QString::fromUtf8("中文终端"), "wide UTF-8 cells");
             QSignalSpy sent(&parser, &TerminalView::inputGenerated);
-            QTest::keyClick(&parser, Qt::Key_C, Qt::ControlModifier);
+            QTest::keyClick(&parser, Qt::Key_C, interruptModifier);
             check(!sent.isEmpty() && sent.last()[0].toByteArray() == QByteArray(1, char(3)),
                   "Ctrl+C generates terminal interrupt byte");
             QTest::keyClick(&parser, Qt::Key_Up);
@@ -161,7 +197,7 @@ int main(int argc, char **argv) {
               "real controlling terminal on stdin/stdout");
         command(terminal, "sleep 30; printf 'SLEEP:%s\\n' completed");
         QTest::qWait(100);
-        QTest::keyClick(terminal, Qt::Key_C, Qt::ControlModifier);
+        QTest::keyClick(terminal, Qt::Key_C, interruptModifier);
         command(terminal, "printf 'PING:%s\\n' pong");
         check(await([&] { return terminal->screenText().contains("PING:pong"); }, 2500),
               "Ctrl+C interrupts foreground command and preserves shell");

@@ -6,6 +6,14 @@
 #include <optional>
 #include <vterm.h>
 namespace {
+// Qt maps Command to ControlModifier and the physical Control key to MetaModifier on macOS.
+#ifdef Q_OS_MACOS
+constexpr auto terminalControl = Qt::MetaModifier;
+constexpr auto commandModifier = Qt::ControlModifier;
+#else
+constexpr auto terminalControl = Qt::ControlModifier;
+constexpr auto commandModifier = Qt::MetaModifier;
+#endif
 constexpr int inset = 10, historyBudget = 4 * 1024 * 1024;
 QColor color(VTermScreen *screen, VTermColor value) {
     vterm_screen_convert_color_to_rgb(screen, &value);
@@ -14,7 +22,7 @@ QColor color(VTermScreen *screen, VTermColor value) {
 VTermModifier modifiers(Qt::KeyboardModifiers mods) {
     return VTermModifier((mods.testFlag(Qt::ShiftModifier) ? VTERM_MOD_SHIFT : 0) |
                          (mods.testFlag(Qt::AltModifier) ? VTERM_MOD_ALT : 0) |
-                         (mods.testFlag(Qt::ControlModifier) ? VTERM_MOD_CTRL : 0));
+                         (mods.testFlag(terminalControl) ? VTERM_MOD_CTRL : 0));
 }
 QString text(const VTermScreenCell &cell) {
     int size = 0;
@@ -339,7 +347,7 @@ void TerminalView::paintEvent(QPaintEvent *) {
 bool TerminalView::event(QEvent *e) {
     if (e->type() == QEvent::ShortcutOverride) {
         auto key = static_cast<QKeyEvent *>(e);
-        if (!key->modifiers().testFlag(Qt::MetaModifier) || key->matches(QKeySequence::Close) ||
+        if (!key->modifiers().testFlag(commandModifier) || key->matches(QKeySequence::Close) ||
             key->matches(QKeySequence::Copy) || key->matches(QKeySequence::Paste) ||
             key->matches(QKeySequence::SelectAll)) {
             e->accept();
@@ -349,13 +357,22 @@ bool TerminalView::event(QEvent *e) {
     return QAbstractScrollArea::event(e);
 }
 void TerminalView::keyPressEvent(QKeyEvent *event) {
-    if (event->matches(QKeySequence::Close) && event->modifiers().testFlag(Qt::MetaModifier)) {
+    // A modifier press precedes the actual shortcut and must preserve the selection.
+    if (event->key() == Qt::Key_Control || event->key() == Qt::Key_Meta ||
+        event->key() == Qt::Key_Shift || event->key() == Qt::Key_Alt) {
+        event->accept();
+        return;
+    }
+    if (event->matches(QKeySequence::Close) && event->modifiers().testFlag(commandModifier)) {
         if (closeRequested)
             closeRequested();
         return;
     }
-    if (event->matches(QKeySequence::Copy) && event->modifiers().testFlag(Qt::MetaModifier)) {
-        QApplication::clipboard()->setText(selectedText());
+    if ((event->matches(QKeySequence::Copy) && event->modifiers().testFlag(commandModifier)) ||
+        (event->key() == Qt::Key_C && event->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier))) {
+        const auto text = selectedText();
+        if (!text.isEmpty())
+            QApplication::clipboard()->setText(text);
         return;
     }
     if (event->matches(QKeySequence::Paste) ||
@@ -363,14 +380,10 @@ void TerminalView::keyPressEvent(QKeyEvent *event) {
         impl->paste();
         return;
     }
-    if (event->matches(QKeySequence::SelectAll) && event->modifiers().testFlag(Qt::MetaModifier)) {
+    if (event->matches(QKeySequence::SelectAll) && event->modifiers().testFlag(commandModifier)) {
         impl->anchor = QPoint(0, 0);
         impl->selectionEnd = QPoint(impl->columns - 1, int(impl->history.size()) + impl->rows - 1);
         viewport()->update();
-        return;
-    }
-    if (event->key() == Qt::Key_C && event->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier)) {
-        QApplication::clipboard()->setText(selectedText());
         return;
     }
     if (impl->session->process() && !impl->session->running())
@@ -401,7 +414,7 @@ void TerminalView::keyPressEvent(QKeyEvent *event) {
         vterm_keyboard_key(impl->term, keys.value(event->key()), mods);
     else if (event->key() >= Qt::Key_F1 && event->key() <= Qt::Key_F35)
         vterm_keyboard_key(impl->term, VTermKey(VTERM_KEY_FUNCTION(event->key() - Qt::Key_F1 + 1)), mods);
-    else if (event->modifiers().testFlag(Qt::ControlModifier) && event->key() >= Qt::Key_A &&
+    else if (event->modifiers().testFlag(terminalControl) && event->key() >= Qt::Key_A &&
              event->key() <= Qt::Key_Z)
         vterm_keyboard_unichar(impl->term, uint32_t('a' + event->key() - Qt::Key_A), mods);
     else
@@ -488,7 +501,14 @@ void TerminalView::contextMenuEvent(QContextMenuEvent *e) {
     QMenu menu(this);
     auto copy = menu.addAction("Copy", this, [this] { QApplication::clipboard()->setText(selectedText()); });
     copy->setEnabled(!selectedText().isEmpty());
-    menu.addAction("Paste", this, [this] { impl->paste(); });
+    auto paste = menu.addAction("Paste", this, [this] { impl->paste(); });
+#ifdef Q_OS_MACOS
+    copy->setShortcut(QKeySequence::Copy);
+    paste->setShortcut(QKeySequence::Paste);
+#else
+    copy->setShortcut(QKeySequence("Ctrl+Shift+C"));
+    paste->setShortcut(QKeySequence("Ctrl+Shift+V"));
+#endif
     menu.addSeparator();
     menu.addAction("Clear scrollback", this, [this] {
         impl->history.clear();

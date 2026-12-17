@@ -22,6 +22,36 @@
 #include <windows.h>
 #endif
 namespace terminals {
+#ifdef Q_OS_MACOS
+// Finder launches may have no locale. macOS ls replaces non-printable bytes
+// before they reach the PTY, and the Linux C.UTF-8 locale is unavailable here.
+static void ensureTerminalLocale(QProcessEnvironment &env) {
+    auto isPortable = [](const QString &name) {
+        return name.compare("C", Qt::CaseInsensitive) == 0 ||
+               name.compare("POSIX", Qt::CaseInsensitive) == 0;
+    };
+    auto isLinuxUtf8 = [](const QString &name) {
+        return name.compare("C.UTF-8", Qt::CaseInsensitive) == 0 ||
+               name.compare("C.UTF8", Qt::CaseInsensitive) == 0;
+    };
+    const auto all = env.value("LC_ALL");
+    if (!all.isEmpty()) {
+        if (isPortable(all) || isLinuxUtf8(all)) {
+            env.remove("LC_ALL");
+            env.insert("LANG", "C");
+            env.insert("LC_CTYPE", "UTF-8");
+        }
+        return;
+    }
+    const auto lang = env.value("LANG");
+    if (lang.isEmpty() || isLinuxUtf8(lang))
+        env.insert("LANG", "en_US.UTF-8");
+    const auto ctype = env.value("LC_CTYPE");
+    if (isPortable(ctype) || isLinuxUtf8(ctype) || (ctype.isEmpty() && isPortable(lang)))
+        env.insert("LC_CTYPE", "UTF-8");
+}
+#endif
+
 struct Session::Impl {
     Session *owner;
     QPointer<QProcess> process;
@@ -192,6 +222,9 @@ void Session::start(QString program, QStringList arguments, QString cwd, QProces
                     int rows, int columns) {
     if (impl->process)
         return;
+#ifdef Q_OS_MACOS
+    ensureTerminalLocale(environment);
+#endif
     environment.insert("TERM", "xterm-256color");
     environment.insert("COLORTERM", "truecolor");
 #ifdef Q_OS_UNIX
