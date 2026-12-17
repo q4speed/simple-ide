@@ -34,7 +34,9 @@ int main(int argc, char **argv) {
     writeFile(plain.filePath("new.txt"),"new");
     check(plainWorkspace.scan().changes.value("new.txt")=='A',"plain new file");
     QFile::remove(plain.filePath("existing.txt"));
-    check(plainWorkspace.scan().changes.value("existing.txt")=='D',"plain deletion");
+    auto removed = plainWorkspace.scan();
+    check(removed.changes.value("existing.txt") == 'D' && !removed.paths.contains("existing.txt"),
+          "plain deletion stays out of the file tree");
     writeFile(plain.filePath("existing.txt"),"before");
     check(!plainWorkspace.scan().changes.contains("existing.txt"),"plain restored");
     QTemporaryDir ignoredRoot,ignoredStorage;
@@ -51,6 +53,23 @@ int main(int argc, char **argv) {
     writeFile(ignoredRoot.filePath("debug.log"),"updated");
     ignoredWorkspace.scan();
     check(ignoredWorkspace.history("debug.log").isEmpty(),"ignored content excluded from history");
+    QTemporaryDir moved, movedStorage;
+    git(moved.path(), {"init", "-q"});
+    check(QDir(moved.path()).mkpath("apps/desktop"), "create old source folder");
+    writeFile(moved.filePath("apps/desktop/main.cpp"), "main");
+    git(moved.path(), {"add", "apps"});
+    git(moved.path(), {"-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base"});
+    check(QDir(moved.path()).rename("apps", "src"), "move source folder");
+    Workspace reorganized(moved.path(), movedStorage.path());
+    for (bool staged : {false, true}) {
+        if (staged)
+            git(moved.path(), {"add", "-A"});
+        auto tree = reorganized.scan();
+        check(tree.children.value(QString{}) == QStringList{"src"} && !tree.directories.contains("apps") &&
+                  tree.paths == QStringList{"src/desktop/main.cpp"} &&
+                  tree.changes.value("apps/desktop/main.cpp") == 'D',
+              "only current directories appear before and after staging a move");
+    }
     const QString path = dir.filePath("example.py");
     writeFile(path, "original\n");
     git(dir.path(), {"init", "-q"});
@@ -80,8 +99,13 @@ int main(int argc, char **argv) {
     ws.useSnapshot = false;
     check(QFile::remove(path), "delete fixture file");
     auto deleted = ws.scan();
-    check(deleted.changes.value("example.py") == 'D' && deleted.paths.contains("example.py"),
-          "deleted file still visible");
+    check(deleted.changes.value("example.py") == 'D' && !deleted.paths.contains("example.py"),
+          "Git deletion remains reviewable but hidden from the tree");
+    ws.useSnapshot = true;
+    auto missing = ws.scan();
+    check(missing.changes.value("example.py") == 'D' && !missing.paths.contains("example.py"),
+          "snapshot comparison does not resurrect deleted files");
+    ws.useSnapshot = false;
     auto log = ws.history("example.py");
     check(log.size() == 3, "three separate events");
     auto v = ws.record(log[1].id);

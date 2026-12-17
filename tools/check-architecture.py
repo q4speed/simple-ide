@@ -4,7 +4,12 @@ from pathlib import Path
 import re
 import sys
 root = Path(__file__).resolve().parents[1]
+core_dir = root / "src/core"
+desktop_dir = root / "src/desktop"
 cmake = (root / "CMakeLists.txt").read_text()
+for module in sorted((root / "cmake").glob("*.cmake")):
+    cmake += "\n" + module.read_text()
+desktop_headers = {path.relative_to(desktop_dir).as_posix() for path in desktop_dir.rglob("*.h")}
 allowed = {
     "ide_review": set(),
     "ide_changelists": {"Qt6::Core"},
@@ -40,7 +45,7 @@ def inventory_errors(source):
 
 def imports_ui(source):
     for header in re.findall(r'^\s*#\s*include\s*[<"]([^>"]+)', source, re.M):
-        if "apps/desktop" in header or re.search(r"(?:^|/)(?:QtGui|QtWidgets|Qsci)", header):
+        if "desktop" in header.split("/") or header in desktop_headers or re.search(r"(?:^|/)(?:QtGui|QtWidgets|Qsci)", header):
             return True
         if re.fullmatch(r"Q(?:Widget|Dialog|MainWindow|Application|Painter|Pixmap|Icon|Color|Font|Label|Menu|Action|Window|PushButton|TreeView|LineEdit|TextEdit|ComboBox|TabWidget|Splitter|Layout)", header, re.I):
             return True
@@ -50,7 +55,7 @@ def imports_ui(source):
 errors = inventory_errors(cmake)
 if not inventory_errors(cmake + "\nadd_library(ide_example src/example.cpp)"):
     errors.append("Architecture self-check failed for an unclassified library")
-if not all(imports_ui(f"#include <{h}>") for h in ["QWidget", "QPainter", "QtWidgets/QDialog"]):
+if not all(imports_ui(f"#include <{h}>") for h in ["QWidget", "QPainter", "QtWidgets/QDialog", "editor/editor.h"]):
     errors.append("Architecture self-check failed for GUI headers")
 for target, permitted in allowed.items():
     actual = set()
@@ -58,7 +63,16 @@ for target, permitted in allowed.items():
         actual.update(token for token in body.split() if token not in {"PUBLIC", "PRIVATE", "INTERFACE"})
     if actual != permitted:
         errors.append(f"{target}: expected {sorted(permitted)}, found {sorted(actual)}")
-for file in (root / "src").rglob("*"):
+for folder in (core_dir, desktop_dir):
+    if not folder.is_dir():
+        errors.append(f"Missing source tree: {folder.relative_to(root)}")
+for file in (root / "src").rglob("*.cpp"):
+    path = file.relative_to(root).as_posix()
+    if not path.startswith(("src/core/", "src/desktop/")):
+        errors.append(f"Source outside core or desktop: {path}")
+    if path not in cmake:
+        errors.append(f"Source missing from CMake: {path}")
+for file in core_dir.rglob("*"):
     if file.suffix not in {".h", ".cpp"}:
         continue
     text = file.read_text()
@@ -66,16 +80,16 @@ for file in (root / "src").rglob("*"):
         errors.append(f"Core imports UI: {file.relative_to(root)}")
     if "sqlite3.h" in text and file.parent.name != "history":
         errors.append(f"SQLite escaped history repository: {file.relative_to(root)}")
-if "--smoke-test" in (root / "apps/desktop/main.cpp").read_text():
+if "--smoke-test" in (desktop_dir / "main.cpp").read_text():
     errors.append("Development test switches leaked into production startup")
 # Interactive questions share cancellation, button labels and text formatting.
-for file in (root / "apps/desktop").iterdir():
+for file in desktop_dir.rglob("*"):
     if file.suffix not in {".cpp", ".h"} or file.name == "dialogui.h":
         continue
     if re.search(r"QMessageBox::(?:question|information|warning|critical)\s*\(|QMessageBox::Question\b|QInputDialog::get|\bQDialogButtonBox\b", file.read_text()):
         errors.append(f"Use dialogui.h for dialog layouts and actions: {file.relative_to(root)}")
 # Every adjustable split is registered once with the shared layout service.
-for file in (root / "apps/desktop").glob("*.cpp"):
+for file in desktop_dir.rglob("*.cpp"):
     source = file.read_text()
     created = len(re.findall(r"new\s+QSplitter\b", source))
     registered = len(re.findall(r"layoutstate::splitter\s*\(", source))

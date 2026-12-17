@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "common/dialogui.h"
+#include "gitlogactions.h"
+#include "common/backgroundwait.h"
+#include "gitactions.h"
+#include "gitconflicts.h"
+#include "gitquery.h"
+#include "gittransaction.h"
+#include "historyactions.h"
+#include "common/menuhelp.h"
+#include "common/systemmessages.h"
+namespace {
+bool confirm(QWidget *parent, const QString &title, const QString &message, const QStringList &parents,
+             int &mainline, QString *name = nullptr) {
+    QDialog dialog(parent);
+    dialog.setObjectName("gitLogActionConfirm");
+    dialog.setWindowTitle(title);
+    dialog.setMinimumWidth(480);
+    auto layout = new QVBoxLayout(&dialog);
+    dialogui::heading(layout, message.section('\n', 0, 0), message.section('\n', 1));
+    QLineEdit *nameInput = nullptr;
+    if (name) {
+        layout->addWidget(new QLabel("Branch name"));
+        nameInput = new QLineEdit;
+        nameInput->setObjectName("gitLogBranchName");
+        nameInput->setMinimumHeight(32);
+        layout->addWidget(nameInput);
+    }
+    QComboBox *choice = nullptr;
+    if (parents.size() > 1) {
+        layout->addWidget(new QLabel("Mainline parent"));
+        choice = new QComboBox;
+        choice->setObjectName("revertMainline");
+        for (int i = 0; i < parents.size(); ++i)
+            choice->addItem(QString("%1 · %2").arg(i + 1).arg(parents[i].left(12)));
+        layout->addWidget(choice);
+    }
+    layout->addStretch();
+    dialogui::footer(dialog, layout, "gitLogActionAccept");
+    dialog.resize(dialogui::contentSize(*layout, 540));
+    if (dialog.exec() != QDialog::Accepted)
+        return false;
+    if (name)
+        *name = nameInput->text().trimmed();
+    mainline = choice ? choice->currentIndex() + 1 : 0;
+    return true;
+}
+void execute(QWidget *parent, QString root, QString oid, historyactions::Action action,
+             const std::function<bool(QString)> &before, const std::function<void()> &changed) {
+    const QString title = action == historyactions::Action::Undo             ? "Undo Commit"
+                          : action == historyactions::Action::Revert         ? "Revert Commit"
+                          : action == historyactions::Action::ContinueRevert ? "revert --continue"
+                                                                             : "revert --abort";
+    if (action != historyactions::Action::Undo && before && !before(title))
+        return;
+    if (action == historyactions::Action::ContinueRevert) {
+        auto state =
+            background::read(parent, "正在核对 Revert…", [root] { return commitmodel::readState(root); });
+        if (!state)
+            return;
+        if (!state->error.isEmpty() || state->operation != "revert") {
+            dialogui::notice(parent, title,
+                                     state->error.isEmpty() ? "当前没有待继续的 Revert。" : state->error);
+            return;
+        }
+        gitui::resolveConflicts(parent, std::move(*state));
+        if (changed)
+            changed();
+        return;
+    }
+    const auto plan = background::wait(parent, "正在核对提交…", [=](auto token) {
+        return historyactions::prepare(root, oid, action, token);
+    });
+    if (!plan.error.isEmpty()) {
+        dialogui::notice(parent, title, plan.error);
+        return;
+    }
+    const auto text =
+        action == historyactions::Action::Undo
+            ? QString("确认撤销当前提交 %1 吗？\n工作区文件和暂存内容会保留，分支返回父提交 %2。")
+                  .arg(plan.oid.left(12), plan.parents.first().left(12))
+        : action == historyactions::Action::Revert
+            ? QString("确认 Revert 提交 %1 吗？\n将创建新的反向提交，保留原提交历史。").arg(oid.left(12))
+            : "确认中止当前 Revert 吗？\n本次 Revert 和冲突处理中的改动将被放弃。";
+    int mainline = 0;
+    if (!confirm(parent, title, text, action == historyactions::Action::Revert ? plan.parents : QStringList{},
+                 mainline))
+        return;
+    auto [result, ran] = gitui::transaction(parent, root, title, [plan, mainline](const auto &run) {
+        return historyactions::execute(plan, mainline, run);
+    });
+    if (!result.error.isEmpty() && !ran) {
+        systemmessages::center().publish("Git", title + " · 未执行", systemmessages::State::Warning,
+                                         result.error, root);
+        dialogui::notice(parent, title, result.error);
+    }
+    if (changed)
+        changed();
+}
+} // namespace
+QMenu *gitlogui::contextMenu(QWidget *parent, const QString &root, const gitlog::Commit &commit,
+                             const QString &head, bool reverting, std::function<bool(QString)> beforeChange,
+                             std::function<void()> changed) {
+    auto menu = new QMenu(parent);
+    menu->setObjectName("gitLogContextMenu");
+    menu->setToolTipsVisible(true);
+    auto copy = menu->addAction("Copy Revision Number");
+    copy->setObjectName("gitLogCopyRevision");
+    QObject::connect(copy, &QAction::triggered, menu,
+                     [oid = commit.oid] { QApplication::clipboard()->setText(oid); });
+    menu->addSeparator();
+    auto undo = menu->addAction("Undo Commit…");
+    undo->setObjectName("gitLogUndoCommit");
+    const bool canUndo = !reverting && commit.oid == head && !commit.parents.isEmpty() &&
+                         commit.publication == gitlog::Publication::LocalOnly;
+    undo->setEnabled(canUndo);
+    undo->setToolTip(canUndo ? "撤销当前未 Push 的顶端提交，保留文件和暂存内容，可修改后重新提交"
+                             : "仅支持当前 HEAD、具有父提交且未在已知远程分支中的提交");
+    QObject::connect(undo, &QAction::triggered, menu, [=] {
+        execute(parent, root, commit.oid, historyactions::Action::Undo, beforeChange, changed);
+    });
+    auto revert = menu->addAction("Revert Commit…");
+    revert->setObjectName("gitLogRevertCommit");
+    revert->setEnabled(!reverting);
+    QObject::connect(revert, &QAction::triggered, menu, [=] {
+        execute(parent, root, commit.oid, historyactions::Action::Revert, beforeChange, changed);
+    });
+    if (reverting) {
+        for (auto action : {historyactions::Action::ContinueRevert, historyactions::Action::AbortRevert}) {
+            auto item = menu->addAction(
+                action == historyactions::Action::ContinueRevert ? "revert --continue…" : "revert --abort…");
+            QObject::connect(item, &QAction::triggered, menu,
+                             [=] { execute(parent, root, commit.oid, action, beforeChange, changed); });
+        }
+    }
+    menu->addSeparator();
+    auto branch = menu->addAction("New Branch…");
+    branch->setObjectName("gitLogNewBranch");
+    QObject::connect(branch, &QAction::triggered, menu, [=] {
+        QString name;
+        int unused = 0;
+        if (!confirm(parent, "New Branch", "确认基于提交 " + commit.oid.left(12) + " 创建并切换分支吗？", {},
+                     unused, &name))
+            return;
+        if (name.isEmpty() || name.startsWith('-') ||
+            gitui::query(root, {"check-ref-format", "--branch", name}).code) {
+            dialogui::notice(parent, "New Branch", "请输入有效的 Branch name。");
+            return;
+        }
+        if (beforeChange && !beforeChange("New Branch"))
+            return;
+        auto source =
+            gitui::query(root, {"rev-parse", "--verify", "--end-of-options", commit.oid + "^{commit}"});
+        if (source.code) {
+            dialogui::notice(parent, "New Branch", "来源提交已不存在，请刷新后重试。");
+            return;
+        }
+        gitui::runOperation(parent, root, "switch -c " + name,
+                            {"switch", "-c", name, "--no-track", source.text()});
+        if (changed)
+            changed();
+    });
+    menuhelp::prepare(menu);
+    return menu;
+}

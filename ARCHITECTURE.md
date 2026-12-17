@@ -2,36 +2,45 @@
 
 本文描述当前实现和开发约束。产品目标见 [DESIGN.md](DESIGN.md)，界面颜色与控件规则统一在 `theme.h`，Markdown 排版参数在 `markdownstyle.h`。第三方接口见 [命令插件](PLUGINS.md) 和 [语言包](LANGUAGE_PACKS.md)。
 
+## 目录与开发入口
+
+- `src/core` 按领域组织可独立测试的逻辑。核心模块不依赖桌面组件，构建定义在 `cmake/Core.cmake`。
+- `src/desktop` 由 `main.cpp` 启动。项目窗口和文件树在 `project`，编辑和预览在 `editor`，代码跳转在 `navigation`，Git 界面在 `git`。
+- 运行配置与调试控制在 `run`，输出面板和会话标签在 `console`，终端控件在 `terminal`。设置页在 `settings`，布局状态在 `layout`，通用界面组件在 `common`。桌面构建定义在 `cmake/Desktop.cmake`。
+- `tests` 按功能放置回归测试，公共辅助代码放在 `support`，固定样例放在 `fixtures`，独立驱动放在 `drivers`。测试目标在 `cmake/Tests.cmake` 注册。
+
+根 `CMakeLists.txt` 负责依赖、应用入口与平台打包。新增模块时同步更新对应构建文件，并运行 `python3 tools/check-architecture.py` 检查依赖边界。
+
 ## 工程与依赖
 
 产品是 C++20 / Qt 6 Widgets / QScintilla 原生桌面应用，macOS 和 Windows 共用核心和界面。自有实现使用 C++20，随源码构建的 libvterm 使用 C11。SQLite 随应用链接；项目运行、Git、调试适配器和命令插件在子进程中执行。第三方扩展使用版本化 JSON，不暴露内部 C++ / Qt ABI。许可证为 GPL-3.0-only。
 
 | 目录 / CMake 目标 | 职责与依赖 |
 |---|---|
-| `src/launch` / `ide_launch` | 配置值、内置/外部启动类型、脚本位置识别及本地/项目存储。依赖 execution 与 Qt Core。 |
-| `src/terminal` / `ide_terminal` | 原生 PTY/ConPTY 会话、输入背压和尺寸通知，依赖 execution 与 Qt Core（Linux 另链接系统 util）。 |
-| `src/execution` / `ide_process` | 有界进程 I/O、取消、超时、进程组监督。仅 Qt Core；POSIX 进程组和 Windows Job Object 隐藏在实现内。 |
-| `src/git` / `ide_git_core` | Git 执行、提交快照与引用事务保护。依赖 execution，不依赖控件。 |
-| `src/documents` / `ide_documents` | UTF-8 编解码、原始字节、BOM/换行保留、有预期版本的原子保存。仅 Qt Core。 |
-| `src/history` / `ide_history` | SQLite 连接、版本迁移、事件保留、快照事务。SQLite C API 仅在此实现中使用。 |
-| `src/workspace` / `ide_workspace` | 串行目录扫描、磁盘版本、Git 状态、内存缓存和文件层级。依赖 history 和 Git Core。 |
-| `src/review/filehierarchy.*` / `ide_file_tree` | 可取消的变更路径层级构建、排序和勾选聚合；仅 Qt Core。 |
-| `src/review` / `ide_review`, `ide_comparison` | 目录状态算法、可取消行差异计算。差异不依赖 Workspace 或 SQLite。 |
-| `src/languages` / `ide_languages` | 文件识别、语言注册、关键字组、自定义语法编译及逐行解析。仅 Qt Core。 |
-| `src/extensions` / `ide_extensions` | 插件清单事务加载、稳定命令 ID、受限请求/响应。依赖 execution。 |
-| `src/application` / `ide_tasks` | 单执行任务与替换待办、受限扩展任务、取消域。依赖 Qt Concurrent 和 execution。 |
-| `apps/desktop/layoutstate.*`, `editorareafocus.*` / `ide_layout` | 可复用分隔条、列宽、Dock 尺寸及按项目目录树展开状态的保存恢复，含默认布局、可见性保护和编辑区临时最大化；只依赖 Qt Widgets。 |
-| `apps/desktop/imagepreview.*` / `ide_image_preview` | 独立图片窗口、缩放和画布拖动；复用 ide_layout 的窗口状态，只依赖 Qt Widgets，不修改源文件。 |
-| `apps/desktop` / `ide_editor` | Scintilla 适配、差异标记/旧文、Markdown 预览、内容滚动映射。依赖 comparison、languages、tasks，不依赖 SQLite。 |
+| `src/core/launch` / `ide_launch` | 配置值、内置/外部启动类型、脚本位置识别及本地/项目存储。依赖 execution 与 Qt Core。 |
+| `src/core/terminal` / `ide_terminal` | 原生 PTY/ConPTY 会话、输入背压和尺寸通知，依赖 execution 与 Qt Core（Linux 另链接系统 util）。 |
+| `src/core/execution` / `ide_process` | 有界进程 I/O、取消、超时、进程组监督。仅 Qt Core；POSIX 进程组和 Windows Job Object 隐藏在实现内。 |
+| `src/core/git` / `ide_git_core` | Git 执行、提交快照与引用事务保护。依赖 execution，不依赖控件。 |
+| `src/core/documents` / `ide_documents` | UTF-8 编解码、原始字节、BOM/换行保留、有预期版本的原子保存。仅 Qt Core。 |
+| `src/core/history` / `ide_history` | SQLite 连接、版本迁移、事件保留、快照事务。SQLite C API 仅在此实现中使用。 |
+| `src/core/workspace` / `ide_workspace` | 串行目录扫描、磁盘版本、Git 状态、内存缓存和文件层级。依赖 history 和 Git Core。 |
+| `src/core/review/filehierarchy.*` / `ide_file_tree` | 可取消的变更路径层级构建、排序和勾选聚合；仅 Qt Core。 |
+| `src/core/review` / `ide_review`, `ide_comparison` | 目录状态算法、可取消行差异计算。差异不依赖 Workspace 或 SQLite。 |
+| `src/core/languages` / `ide_languages` | 文件识别、语言注册、关键字组、自定义语法编译及逐行解析。仅 Qt Core。 |
+| `src/core/extensions` / `ide_extensions` | 插件清单事务加载、稳定命令 ID、受限请求/响应。依赖 execution。 |
+| `src/core/application` / `ide_tasks` | 单执行任务与替换待办、受限扩展任务、取消域。依赖 Qt Concurrent 和 execution。 |
+| `src/desktop/layout/layoutstate.*`, `editorareafocus.*` / `ide_layout` | 可复用分隔条、列宽、Dock 尺寸及按项目目录树展开状态的保存恢复，含默认布局、可见性保护和编辑区临时最大化；只依赖 Qt Widgets。 |
+| `src/desktop/editor/imagepreview.*` / `ide_image_preview` | 独立图片窗口、缩放和画布拖动；复用 ide_layout 的窗口状态，只依赖 Qt Widgets，不修改源文件。 |
+| `src/desktop/editor` / `ide_editor` | Scintilla 适配、差异标记/旧文、Markdown 预览、内容滚动映射。依赖 comparison、languages、tasks，不依赖 SQLite。 |
 | `ide_file_tree_ui` | ChangedFilesView 按需生成 QModelIndex，Git Log、Push、Commit 共用；后台构建，保留路径选择与展开状态。 |
 | `ide_terminal_ui` | 原生网格绘制、键盘/IME、滚动历史与链接；通过 MIT 许可的 libvterm 维护 VT 状态，依赖 ide_terminal。 |
 | `ide_git_ui`, `ide_projects`, `ide_messages` | Git 界面、项目宿主与最近项目、系统消息。 |
 | `ide_project_ui` | 项目级装配与交互编排、文件树、搜索、Console、DebugSession。 |
-| `apps/desktop/main.cpp` | 只负责应用初始化和 ProjectHost 装配。开发场景驱动位于 `tests/workspace/DesktopDriver.cpp`，不编入正式程序。 |
+| `src/desktop/main.cpp` | 只负责应用初始化和 ProjectHost 装配。开发场景驱动位于 `tests/drivers/DesktopDriver.cpp`，不编入正式程序。 |
 
 项目文件树由 ProjectFileTree 负责节点索引、增量更新、按需加载、改名和展开状态。异步目录读取按持久模型索引验证节点，改名只重试受影响的展开目录。项目窗口提供扫描快照和编辑中的路径。
 
-项目界面实现按 construction、documents、workspace、fileoperations、extensions 五个文件组织；`projectwindow_p.h` 是内部控制器声明，不是插件接口。它持有界面状态并调用服务，不能新增 SQLite 操作、进程轮询或语法解析实现。增加功能优先放入对应模块，而不是继续扩大构造函数。终端入口/标签操作在 `console_terminal.cpp`，`terminalshells.*` 只负责 Shell 检测与选择。`src/terminal` 负责 PTY/ConPTY，`TerminalView` 负责原始键盘与 VT 屏幕；Run/Debug 继续使用日志视图。libvterm 0.3.3 源码固定在 `third_party/libvterm`，MIT 许可证随安装包分发，不依赖安装时下载。会话复用 Supervisor 管理进程组；终端退出会清理同一会话内的前后台作业组。输出驱动刷新，空闲不轮询，停止宽限期与父进程已退出但子组仍活动时才开启监督定时器。Windows ConPTY 分离读写线程，以有界队列向 GUI 交付输出。跨模块公开头使用值、结果和小接口；只在确有替代实现时引入抽象类。
+项目界面实现按 construction、documents、workspace、fileoperations、editorgit、extensions 六个文件组织；`projectwindow_p.h` 是内部控制器声明，不是插件接口。它持有界面状态并调用服务，不能新增 SQLite 操作、进程轮询或语法解析实现。增加功能优先放入对应模块，而不是继续扩大构造函数。终端入口/标签操作在 `console_terminal.cpp`，`terminalshells.*` 只负责 Shell 检测与选择。`src/core/terminal` 负责 PTY/ConPTY，`TerminalView` 负责原始键盘与 VT 屏幕；Run/Debug 继续使用日志视图。libvterm 0.3.3 源码固定在 `third_party/libvterm`，MIT 许可证随安装包分发，不依赖安装时下载。会话复用 Supervisor 管理进程组；终端退出会清理同一会话内的前后台作业组。输出驱动刷新，空闲不轮询，停止宽限期与父进程已退出但子组仍活动时才开启监督定时器。Windows ConPTY 分离读写线程，以有界队列向 GUI 交付输出。跨模块公开头使用值、结果和小接口；只在确有替代实现时引入抽象类。
 
 `tools/check-architecture.py` 检查核心目标依赖、禁止核心引用 Widgets / Scintilla，禁止 SQLite API 逃逸及测试开关进入生产入口。修改依赖需要同时更新检查规则并说明理由。
 
@@ -120,27 +129,27 @@ Push Plan 固定完整目标 URL、源提交 OID、目标 ref；执行不重新�
 
 仓库文档在根目录维护；`docs/` 仅保存本地规范与检查记录并被 Git 忽略，公共文档不能依赖其中的文件。构建与启动步骤见 [交付记录](DELIVERY.md)。测试目录中的 Markdown 是固定回归样本，不能随产品文档整理而改写。
 
-Python/Shell 的保守入口识别位于 `src/launch/scriptdiscovery.cpp`，只读取源码值，不执行项目代码；位置以 UTF-16 偏移返回，界面复用 RunGutter。Shell/Python 解释器解析属于启动提供者，显式路径优先；自动选择及准备错误经统一启动管线处理。源码图标、Current File 和保存配置复用相同计划解析，能力不足的类型不显示 Debug 菜单。
+Python/Shell 的保守入口识别位于 `src/core/launch/scriptdiscovery.cpp`，只读取源码值，不执行项目代码；位置以 UTF-16 偏移返回，界面复用 RunGutter。Shell/Python 解释器解析属于启动提供者，显式路径优先；自动选择及准备错误经统一启动管线处理。源码图标、Current File 和保存配置复用相同计划解析，能力不足的类型不显示 Debug 菜单。
 
 Run 的 ProcessLogView 复用 LogView 的链接展示，维护只读输出与可编辑 stdin 尾部的边界。输出批量刷入时暂存并还原输入草稿与光标，按字符和行数限制历史；键盘、粘贴和 IME 只能编辑输入尾部。Console 仍以 QProcess 管理运行、停止和重启，不将普通 Run 伪装成 PTY；Terminal 的 VT/PTY 实现保持独立。Run/Debug 共用工具栏右侧会话搜索，状态由可用控制按钮及结束日志表达。
 
-`apps/desktop/editorpresentation.*` 集中管理编辑器语法角色颜色、旧文灰化、缩进线和 C/C++ 可见区域函数提示。函数提示独立于语言分析层，使用 indicator 20 且不修改文档；按 20ms 合并刷新，每次最多 64 KiB，不全量扫描大型文档，也不宣称语义解析能力。编辑器、只读对照与旧代码弹层共用规则，字体/行距仍由 appearance 管理。
+`src/desktop/editor/editorpresentation.*` 集中管理编辑器语法角色颜色、旧文灰化、缩进线和 C/C++ 可见区域函数提示。函数提示独立于语言分析层，使用 indicator 20 且不修改文档；按 20ms 合并刷新，每次最多 64 KiB，不全量扫描大型文档，也不宣称语义解析能力。编辑器、只读对照与旧代码弹层共用规则，字体/行距仍由 appearance 管理。
 
 Vue 使用随 `ide_languages` 静态资源打包的描述式语言包；`embeddedGrammars` 将显式声明的包内 grammar 按 scope 隔离后编译成一份受限状态机，复用原有逐行后台解析和版本检查。资源由语言注册模块初始化，与桌面控件无依赖；示例包同内置资源共用源文件，第三方可加载覆盖。区块的 contentName 分离分隔符与内文样式，不在 Editor 内硬编码 Vue 扫描逻辑。
 
 `ide_extension_state` 是仅依赖 Qt Core 的头文件接口，供语言和命令注册模块读取统一的启停偏好。它不依赖 Widgets、不执行扩展，也不改变既有目录注册键；架构检查明确约束这个依赖。语言注册表支持按内置 ID 禁用，语言/命令注册表先剔除已禁用目录再尝试事务重载；运行注册表也在保留旧版本前剔除已禁用提供者，避免错误回退让已禁用扩展复活。
 
-`apps/desktop/extensionmanager.*` 负责扩展清单列表、来源/版本/错误展示和本地注册编排，复用现有注册器验证而不另造插件执行器。`ProjectWindow::applyExtensions` 统一刷新菜单、运行提供者、普通编辑页及历史预览；全局修订使其他项目切回时应用变更。列表列宽和详情分隔条接入 layoutstate，界面沿用统一主题。
+`src/desktop/settings/extensionmanager.*` 负责扩展清单列表、来源/版本/错误展示和本地注册编排，复用现有注册器验证而不另造插件执行器。`ProjectWindow::applyExtensions` 统一刷新菜单、运行提供者、普通编辑页及历史预览；全局修订使其他项目切回时应用变更。列表列宽和详情分隔条接入 layoutstate，界面沿用统一主题。
 
-`ide_navigation` 只依赖进程监管、语言注册与 Qt Core，负责受限 LSP 消息、文档版本同步、取消、URI/位置解析和轻量本地链接。`apps/desktop/codenavigation.*` 提供修饰键点击、可见提示、目标选择、项目导航历史及服务设置；ProjectWindow 负责页面装配与外部依赖只读打开。服务策略、当前语言范围和后续分期见 [代码导航](NAVIGATION.md)。
+`ide_navigation` 只依赖进程监管、语言注册与 Qt Core，负责受限 LSP 消息、文档版本同步、取消、URI/位置解析和轻量本地链接。`src/desktop/navigation/codenavigation.*` 提供修饰键点击、可见提示、目标选择、项目导航历史及服务设置；ProjectWindow 负责页面装配与外部依赖只读打开。服务策略、当前语言范围和后续分期见 [代码导航](NAVIGATION.md)。
 
-Web 导航适配集中在 src/navigation/webservice.*（SDK/插件与共享服务配置）和 webaliases.*（有界、只读的 Vite 静态别名解析）。JS/TS/Vue 复用 Client 与界面，Vue 源码位置由官方 TypeScript 插件提供；启动设置屏障和配置变更重启由 Server 值描述，不向 Editor 增加逐语言分支。
+Web 导航适配集中在 src/core/navigation/webservice.*（SDK/插件与共享服务配置）和 webaliases.*（有界、只读的 Vite 静态别名解析）。JS/TS/Vue 复用 Client 与界面，Vue 源码位置由官方 TypeScript 插件提供；启动设置屏障和配置变更重启由 Server 值描述，不向 Editor 增加逐语言分支。
 
-Changelist 元数据由 src/changelists（ide_changelists，仅 Qt Core）管理，用规范 worktree 路径的哈希隔离本机 QSettings 记录。记录带版本、上限和输入验证，损坏记录阻止 Commit 自动勾选，不静默回退为全选。GUI 线程按 worktree 共享 Store；分类变更只持久化元数据，不调用 Git。
+Changelist 元数据由 src/core/changelists（ide_changelists，仅 Qt Core）管理，用规范 worktree 路径的哈希隔离本机 QSettings 记录。记录带版本、上限和输入验证，损坏记录阻止 Commit 自动勾选，不静默回退为全选。GUI 线程按 worktree 共享 Store；分类变更只持久化元数据，不调用 Git。
 
 LocalChangesPanel 与 CommitDialog 复用同一 Store。前者后台读取状态，复用 ChangedFilesView / filehierarchy 的可选平面分组模式；后者在既有快照准备和版本核对之前按分类过滤候选文件，沿用 commitmodel 的临时 index 与部分暂存保护。readState 返回规范 repositoryRoot，避免打开仓库子目录时产生不同分类记录；Git 对未跟踪嵌套仓库的尾部斜杠规范化为路径节点。未变化的成员集合不重写设置，隐藏的 Local Changes 不做额外 Git 查询，切回时刷新。
 
-Git 工具标签的装配、固定关闭策略和项目级标签偏好集中在 apps/desktop/console_git.cpp。Console 只在 Git 视图首次打开时创建两个固定页面，用稳定 gitPage ID 保存选择；页面创建阶段禁止覆盖已存偏好，非 Git 页面切换不改写 Git 偏好。固定页面的关闭按钮移除，关闭请求也检查页面角色，其他会话复用原有清理流程。
+Git 工具标签的装配、固定关闭策略和项目级标签偏好集中在 src/desktop/console/console_git.cpp。Console 只在 Git 视图首次打开时创建两个固定页面，用稳定 gitPage ID 保存选择；页面创建阶段禁止覆盖已存偏好，非 Git 页面切换不改写 Git 偏好。固定页面的关闭按钮移除，关闭请求也检查页面角色，其他会话复用原有清理流程。
 
 ChangedFilesView 的分类拖放通过显式 GroupMove 回调启用，其他 Git 文件列表保持只读。模型使用私有 MIME 和当前实例 token，只携带受限的真实相对路径，不提供文件 URL；只允许 Move 到分类节点，过滤无效、过期与同类无变化的拖放。界面调用既有 Store::move 后，在后台树重建完成时恢复多选并展开目标，不调用文件系统移动或 Git add。
 
@@ -152,7 +161,7 @@ ChangedFilesView 的分类拖放通过显式 GroupMove 回调启用，其他 Git
 
 文件树重命名由 documentservice 验证同目录新名称并执行无覆盖移动，桌面层集中编排标签、草稿、导航、监控、树状态及分类的路径更新。草稿定时器始终读取文档当前路径；路径操作使旧的后台扫描和重载结果失效。文件内容与 Git index 不随重命名自动改写。
 
-Git 提交图布局位于 `src/git/graphmodel.*`，仅使用 Qt Core；筛选后通过已加载的父提交关系投影图线，布局由 LatestTask 后台计算，绘制适配位于 `gitgraphdelegate.*`。发布状态通过有界本地可达性查询计算，截断或失败时保留 Unknown，不伪装成远程已包含。`historyactions.*` 负责历史操作预检和执行；Undo 复用引用事务保护，文件与 index 不随引用回退修改，桌面菜单及确认表单位于 `gitlogactions.*`。
+Git 提交图布局位于 `src/core/git/graphmodel.*`，仅使用 Qt Core；筛选后通过已加载的父提交关系投影图线，布局由 LatestTask 后台计算，绘制适配位于 `gitgraphdelegate.*`。发布状态通过有界本地可达性查询计算，截断或失败时保留 Unknown，不伪装成远程已包含。`historyactions.*` 负责历史操作预检和执行；Undo 复用引用事务保护，文件与 index 不随引用回退修改，桌面菜单及确认表单位于 `gitlogactions.*`。
 
 Workspace 快照以本地 Git 引用摘要检测分支、标签与远程跟踪引用变化；Log 刷新不只依赖 HEAD，Push/Fetch 后可在 HEAD 不变时更新发布标记。重新显示 Git 视图也会读取最新状态。
 
