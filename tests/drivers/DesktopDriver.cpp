@@ -148,7 +148,7 @@ int main(int argc, char **argv) {
                     for(auto nav:dialog->findChildren<QListWidget*>())if(nav->count()==3){nav->setCurrentRow(2);break;}
                     QTimer::singleShot(150,dialog,[&,dialog]{
                         dialog->grab().save(QString::fromLocal8Bit(argv[3])+".shortcuts.png");
-                        for(auto input:dialog->findChildren<QLineEdit*>())if(input->placeholderText()=="筛选操作")input->setText("大写");
+                        for(auto input:dialog->findChildren<QLineEdit*>())if(input->objectName()=="shortcutTextFilter")input->setText("大写");
                         dialog->grab().save(QString::fromLocal8Bit(argv[3])+".case.png");dialog->reject();
                     });
                 });

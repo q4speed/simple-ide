@@ -3,7 +3,34 @@
 #include "workbench.h"
 #include "common/appearance.h"
 #include "common/shortcuts.h"
+#ifdef Q_OS_MACOS
+#include <Carbon/Carbon.h>
+#include <ApplicationServices/ApplicationServices.h>
+#endif
 namespace {
+#ifdef Q_OS_MACOS
+// Limit the system hotkey request to the search field, keeping accessibility shortcuts available.
+class SearchHotKeyScope final : public QObject {
+    void *token = nullptr;
+    void restore() {
+        if (token) {
+            PopSymbolicHotKeyMode(token);
+            token = nullptr;
+        }
+    }
+    bool eventFilter(QObject *, QEvent *event) override {
+        if (event->type() == QEvent::FocusIn && !token)
+            token = PushSymbolicHotKeyMode(kHIHotKeyModeAllDisabledExceptUniversalAccess);
+        if (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide)
+            restore();
+        return false;
+    }
+  public:
+    explicit SearchHotKeyScope(QWidget *field) { field->installEventFilter(this); }
+    ~SearchHotKeyScope() override { restore(); }
+};
+#endif
+
 class WorkbenchStyle : public QProxyStyle {
   public:
     WorkbenchStyle() : QProxyStyle("Fusion") {}
@@ -85,6 +112,29 @@ void workbench::settings(QWidget *parent, SettingsPage page, std::function<void(
                                       theme::pagePadding);
     shortcuts::SettingsEditor shortcutEditor(parent);
     shortcutLayout.addWidget(&shortcutEditor);
+#ifdef Q_OS_MACOS
+    SearchHotKeyScope capture(shortcutEditor.keyFilter());
+    auto hint = new QLabel("系统占用组合键时，可点击 ⌘ 再单按 L 搜索 ⌘L。");
+    hint->setWordWrap(true);
+    auto access = new QToolButton;
+    access->setText("允许辅助功能…");
+    access->setToolTip("可选。允许 IDE 在按键搜索期间请求暂停系统快捷键。");
+    auto help = new QHBoxLayout;
+    help->addWidget(hint, 1);
+    help->addWidget(access);
+    shortcutLayout.addLayout(help);
+    auto refreshAccess = [access] { access->setVisible(!AXIsProcessTrusted()); };
+    refreshAccess();
+    QObject::connect(qApp, &QApplication::applicationStateChanged, access, refreshAccess);
+    QObject::connect(access, &QToolButton::clicked, access, [] {
+        const void *keys[] = {kAXTrustedCheckOptionPrompt};
+        const void *values[] = {kCFBooleanTrue};
+        auto options = CFDictionaryCreate(nullptr, keys, values, 1, &kCFTypeDictionaryKeyCallBacks,
+                                          &kCFTypeDictionaryValueCallBacks);
+        AXIsProcessTrustedWithOptions(options);
+        CFRelease(options);
+    });
+#endif
     QFormLayout visual(&appearancePage);
     auto configureForm = [](QFormLayout &form) {
         form.setContentsMargins(theme::pagePadding, theme::pagePadding, theme::pagePadding,

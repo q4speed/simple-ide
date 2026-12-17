@@ -26,7 +26,7 @@ allowed = {
     "ide_documents": {"Qt6::Core"},
     "ide_comparison": {"ide_git_core", "Qt6::Core"},
     "ide_workspace": {"ide_history", "ide_git_core", "Qt6::Core"},
-    "ide_workbench": {"Qt6::Widgets"},
+    "ide_workbench": {"Qt6::Widgets", "${CARBON_FRAMEWORK}", "${APPLICATION_SERVICES_FRAMEWORK}"},
     "ide_layout": {"Qt6::Widgets"},
     "ide_tasks": {"Qt6::Concurrent", "ide_process"},
 }

@@ -5,6 +5,9 @@
 #include "git/changedfilesview.h"
 #include "common/shortcuts.h"
 #include <stdexcept>
+#ifdef Q_OS_MACOS
+#include <Carbon/Carbon.h>
+#endif
 namespace {
 QByteArray git(QString dir, QStringList args) {
     QProcess p;
@@ -53,6 +56,22 @@ int main(int argc, char **argv) {
         auto dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
         if (argc > 1)
             dlg->grab().save(QString::fromLocal8Bit(argv[1]));
+#ifdef Q_OS_MACOS
+        auto nav = dlg->findChild<QListWidget *>();
+        const auto original = GetSymbolicHotKeyMode();
+        nav->setCurrentRow(2);
+        auto lookup = dlg->findChild<QKeySequenceEdit *>("shortcutKeyFilter");
+        dlg->activateWindow();
+        lookup->setFocus();
+        QApplication::processEvents();
+        if (!lookup->hasFocus() || GetSymbolicHotKeyMode() != kHIHotKeyModeAllDisabledExceptUniversalAccess)
+            throw std::runtime_error("hotkey mode not scoped to search");
+        auto text = dlg->findChild<QLineEdit *>("shortcutTextFilter");
+        text->setFocus();
+        if (GetSymbolicHotKeyMode() != original)
+            throw std::runtime_error("hotkey mode not restored");
+        nav->setCurrentRow(0);
+#endif
         auto ui = dlg->findChild<QComboBox *>("uiFont");
         auto code = dlg->findChild<QComboBox *>("codeFont");
         if (ui->count() < 2 || code->count() < 2)
@@ -169,6 +188,20 @@ int main(int argc, char **argv) {
         auto incoming = editor.findChild<QKeySequenceEdit *>("conflicts.target");
         auto oldPrimary = editor.findChild<QKeySequenceEdit *>("conflicts.save");
         auto hiddenAlternate = editor.findChild<QKeySequenceEdit *>("conflicts.hidden.alternate");
+        auto lookup = editor.findChild<QKeySequenceEdit *>("shortcutKeyFilter");
+        auto tree = editor.findChild<QTreeWidget *>("shortcutCommands");
+        auto visible = [&] {
+            int count = 0;
+            for (int i = 0; i < tree->topLevelItemCount(); ++i)
+                count += !tree->topLevelItem(i)->isHidden();
+            return count;
+        };
+        lookup->setKeySequence(QKeySequence("Ctrl+S"));
+        if (visible() != 2 || oldPrimary->keySequence() != hiddenAlternate->keySequence()) return 71;
+        lookup->setKeySequence(QKeySequence("Ctrl+Alt+S"));
+        if (visible() != 1) return 72;
+        lookup->clear();
+        if (visible() != 4) return 73;
         incoming->setKeySequence(QKeySequence("Ctrl+S"));
         answerConflict(false, "保存");
         finish(incoming);

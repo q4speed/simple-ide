@@ -38,6 +38,11 @@ add_library(ide_workbench src/desktop/settings/workbench.cpp)
 target_compile_features(ide_workbench PUBLIC cxx_std_20)
 target_include_directories(ide_workbench PUBLIC src/desktop)
 target_link_libraries(ide_workbench PUBLIC Qt6::Widgets)
+if(APPLE)
+  find_library(CARBON_FRAMEWORK Carbon REQUIRED)
+  find_library(APPLICATION_SERVICES_FRAMEWORK ApplicationServices REQUIRED)
+  target_link_libraries(ide_workbench PRIVATE ${CARBON_FRAMEWORK} ${APPLICATION_SERVICES_FRAMEWORK})
+endif()
 
 add_library(ide_git_ui
   src/desktop/git/gitsettings.cpp

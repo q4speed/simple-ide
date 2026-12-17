@@ -46,7 +46,7 @@
 
 ## 跨模块操作
 
-- ide_workbench 负责全局样式、菜单提示、外观与快捷键设置。通过 SettingsPage 接收 Git 页面及保存回调，只依赖 Qt Widgets。
+- ide_workbench 负责全局样式、菜单提示、外观与快捷键设置。通过 SettingsPage 接收 Git 页面及保存回调。依赖 Qt Widgets，macOS 使用 Carbon 在按键搜索框聚焦期间临时管理系统快捷键，通过 ApplicationServices 查询辅助功能授权。
 - 批量退出先收集各项目的草稿决定，最终核对内容版本，通过后再清理放弃的恢复副本。取消关闭保留副本。
 - 文件改名由项目窗口通知文档、文件树、导航、改动分类和运行配置。运行模块只改写本地路径字段，共享配置提示人工核对。行号栏和 Current File 共用脚本首行识别与默认配置。
 - 只读文件请求使用 background::read 丢弃已取消的结果。Commit 和历史操作共用 gitui::transaction，区分命令是否已执行和最终核对结果。

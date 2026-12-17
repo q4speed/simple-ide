@@ -87,6 +87,11 @@ int main(int argc, char **argv) {
     popup->hide();editor.hide();
     QWidget host;host.resize(700,450);QVBoxLayout hostLayout(&host);
     auto keysEditor=new Editor;hostLayout.addWidget(keysEditor);
+    QAction jump("跳到行", &host);
+    jump.setShortcut(QKeySequence("Ctrl+L"));
+    host.addAction(&jump);
+    shortcuts::bind(&jump, "goToLine", "编辑");
+    QSignalSpy jumped(&jump, &QAction::triggered);
     editorcommands::registerActions(&host,nullptr,[keysEditor]{return keysEditor->code;});
     keysEditor->load("keys.cpp","Hello 中文 Straße\n",false);keysEditor->applyShortcuts();
     host.show();host.activateWindow();keysEditor->code->setFocus();QTest::qWait(100);
@@ -144,7 +149,57 @@ int main(int argc, char **argv) {
         auto oldLower=lower->shortcut();
         hostLayout.addWidget(&settingsEditor);keysEditor->hide();
         host.resize(850,600);settingsEditor.show();host.activateWindow();
-        for(auto input:settingsEditor.findChildren<QLineEdit*>())if(input->placeholderText()=="筛选操作")input->setText("转为大写");
+        auto lookup = settingsEditor.findChild<QKeySequenceEdit *>("shortcutKeyFilter");
+        auto commands = settingsEditor.findChild<QTreeWidget *>("shortcutCommands");
+        auto visible = [&] {
+            QStringList names;
+            for (int i = 0; i < commands->topLevelItemCount(); ++i) {
+                auto item = commands->topLevelItem(i);
+                if (!item->isHidden()) names << item->text(0);
+            }
+            return names;
+        };
+        auto initial = visible();
+#ifdef Q_OS_MACOS
+        auto textFilter = settingsEditor.findChild<QLineEdit *>("shortcutTextFilter");
+        for (auto query : {"Cmd+U", "command + L"}) {
+            textFilter->setText(query);
+            if (visible().isEmpty()) return 75;
+        }
+        textFilter->clear();
+#endif
+        upperTriggered.clear();
+        lookup->setFocus();
+        QTest::keySequence(lookup, QKeySequence("Ctrl+Alt+K"));
+        if (visible().size() != 1 || !visible().first().contains("转为大写")) return 71;
+        QTest::keySequence(lookup, QKeySequence("Ctrl+Alt+U"));
+        if (visible().size() != 1 || lookup->keySequence() != upper->shortcut() || upperTriggered.count()) {
+            qCritical() << "shortcut search" << visible() << lookup->keySequence() << upper->shortcut()
+                        << upperTriggered.count();
+            return 72;
+        }
+        lookup->clear();
+        if (visible() != initial) return 73;
+        QTest::keySequence(lookup, jump.shortcut());
+        if (!jumped.isEmpty() || visible().size() != 1 || !visible().first().contains("跳到行")) return 76;
+        lookup->clear();
+#ifdef Q_OS_MACOS
+        auto command = settingsEditor.findChild<QToolButton *>("shortcutSearchCommand");
+        textFilter->setFocus();
+        command->click();
+        if (!lookup->hasFocus() || !command->isChecked()) return 77;
+        QTest::keyClick(lookup, Qt::Key_L);
+        if (command->isChecked() || lookup->keySequence() != jump.shortcut() || !jumped.isEmpty() ||
+            visible().size() != 1 || !visible().first().contains("跳到行")) return 78;
+        command->click();
+        textFilter->setFocus();
+        if (command->isChecked()) return 79;
+        lookup->clear();
+#endif
+        for(auto input:settingsEditor.findChildren<QLineEdit*>())if(input->objectName()=="shortcutTextFilter")input->setText("转为大写");
+        lookup->setKeySequence(oldLower);
+        if (!visible().isEmpty()) return 74;
+        lookup->clear();
         auto incoming=settingsEditor.findChild<QKeySequenceEdit*>("editor.SelectionUpperCase");
         incoming->setFocus();QTest::qWait(50);
         bool conflictShown=false;

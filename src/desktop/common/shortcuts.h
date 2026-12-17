@@ -64,9 +64,43 @@ inline void migrateConflictingDefault(QWidget* window, QAction* action,
     QSettings().setValue("shortcuts/" + action->property("commandId").toString(), serialize(replacement));
 }
 
+// Show matches on the first stroke, before Qt finishes recording a two-stroke shortcut.
+class KeyFilter final : public QKeySequenceEdit {
+  public:
+    std::function<void()> preview;
+#ifdef Q_OS_MACOS
+    QToolButton *command = new QToolButton(this);
+    void focusOutEvent(QFocusEvent *event) override {
+        command->setChecked(false);
+        QKeySequenceEdit::focusOutEvent(event);
+    }
+#endif
+  protected:
+    void keyPressEvent(QKeyEvent *event) override {
+#ifdef Q_OS_MACOS
+        if (command->isChecked()) {
+            const auto key = static_cast<Qt::Key>(event->key());
+            event->accept();
+            if (event->isAutoRepeat() || key == Qt::Key_Control || key == Qt::Key_Meta ||
+                key == Qt::Key_Alt || key == Qt::Key_Shift || key == Qt::Key_unknown)
+                return;
+            command->setChecked(false);
+            if (key != Qt::Key_Escape)
+                setKeySequence(QKeySequence(QKeyCombination(event->modifiers() | Qt::ControlModifier, key)));
+            return;
+        }
+#endif
+        const auto before = keySequence();
+        QKeySequenceEdit::keyPressEvent(event);
+        if (preview && before != keySequence())
+            preview();
+    }
+};
+
 class SettingsEditor final : public QWidget {
     struct Row {QPointer<QAction> action;QKeySequenceEdit* edit;QKeySequenceEdit* alternate;QTreeWidgetItem* item;};
     QList<Row> rows;
+    KeyFilter *keys = new KeyFilter;
     QWidget* window;
     QHash<QKeySequenceEdit*,QKeySequence> acceptedKeys;
     QHash<QKeySequenceEdit*,quint64> editOrder;
@@ -133,15 +167,48 @@ class SettingsEditor final : public QWidget {
     }
 
 public:
+    KeyFilter *keyFilter() const { return keys; }
     explicit SettingsEditor(QWidget* owner,QWidget* parent=nullptr):QWidget(parent),window(owner) {
         auto layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);layout->setSpacing(12);
-        auto filter=new QLineEdit;filter->setPlaceholderText("筛选操作");layout->addWidget(filter);
-        auto advanced=new QCheckBox("显示光标与选区操作");advanced->setObjectName("advancedShortcuts");layout->addWidget(advanced);
+        auto filters = new QHBoxLayout;
+        auto filter = new QLineEdit;
+        filter->setPlaceholderText("筛选操作");
+        filter->setClearButtonEnabled(true);
+        filters->addWidget(filter, 1);
+        filter->setObjectName("shortcutTextFilter");
+#ifdef Q_OS_MACOS
+        filter->setPlaceholderText("筛选操作或输入 Cmd+L");
+        filter->setToolTip("系统占用的快捷键可直接输入名称，例如 Command+L");
+#endif
+        keys->setObjectName("shortcutKeyFilter");
+        keys->setAccessibleName("按键搜索");
+        keys->setToolTip("点击后按下快捷键，可连续输入两组按键。点击 × 清除搜索。");
+        keys->setMaximumSequenceLength(2);
+        keys->setClearButtonEnabled(true);
+        if (auto field = keys->findChild<QLineEdit *>())
+            field->setPlaceholderText("点击后按下快捷键");
+        auto keyLabel = new QLabel("按键搜索");
+        keyLabel->setBuddy(keys);
+        filters->addWidget(keyLabel);
+#ifdef Q_OS_MACOS
+        auto command = keys->command;
+        command->setObjectName("shortcutSearchCommand");
+        command->setText("⌘");
+        command->setAccessibleName("组合 Command 键");
+        command->setToolTip("点亮后单按 L 即可搜索 ⌘L，按 Esc 取消");
+        command->setCheckable(true);
+        command->setFocusPolicy(Qt::NoFocus);
+        connect(command, &QToolButton::clicked, keys, [this] { keys->setFocus(Qt::MouseFocusReason); });
+        filters->addWidget(command);
+#endif
+        filters->addWidget(keys, 1);
+        layout->addLayout(filters);
+        auto advanced=new QCheckBox("显示光标与选区操作");advanced->setObjectName("advancedShortcuts");
         auto tree=new QTreeWidget;tree->setObjectName("shortcutCommands");tree->setColumnCount(3);
         tree->setHeaderLabels({"操作","快捷键","备用"});tree->setRootIsDecorated(false);tree->setIndentation(0);
         tree->header()->setSectionResizeMode(0,QHeaderView::Stretch);
         for(int column:{1,2}){tree->header()->setSectionResizeMode(column,QHeaderView::Fixed);tree->setColumnWidth(column,180);}
-        tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);layout->addWidget(tree,1);
+        tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         for(auto action:commands(owner)) {
             auto name=action->property("commandGroup").toString()+" · "+action->text().remove('&');
             auto item=new QTreeWidgetItem(tree,{name});item->setSizeHint(0,QSize(0,40));
@@ -161,28 +228,65 @@ public:
             connect(input,&QKeySequenceEdit::keySequenceChanged,this,[this,input]{if(!resolving)editOrder[input]=++changeCounter;});
             connect(input,&QKeySequenceEdit::editingFinished,this,[this,input]{resolveEdit(input);});
         }
-        auto updateFilter=[this,filter,advanced]{
-            auto text=filter->text();
-            for(auto& row:rows){
-                bool matched=row.item->text(0).contains(text,Qt::CaseInsensitive);
-                for(const auto& key:selected(row))matched|=key.toString(QKeySequence::NativeText).contains(text,Qt::CaseInsensitive)
-                    ||key.toString(QKeySequence::PortableText).contains(text,Qt::CaseInsensitive);
-                bool hiddenAdvanced=text.isEmpty()&&!advanced->isChecked()&&row.action->property("commandAdvanced").toBool();
-                row.item->setHidden(!matched||hiddenAdvanced);
+        auto count = new QLabel;
+        count->setProperty("role", "muted");
+        auto options = new QHBoxLayout;
+        options->addWidget(advanced);
+        options->addStretch();
+        options->addWidget(count);
+        layout->addLayout(options);
+        layout->addWidget(tree, 1);
+        auto updateFilter = [this, filter, advanced, count] {
+            const auto text = filter->text().trimmed();
+            auto keyText = text;
+#ifdef Q_OS_MACOS
+            static const QRegularExpression command(R"(\b(?:cmd|command)\s*\+\s*)",
+                                                     QRegularExpression::CaseInsensitiveOption);
+            keyText.replace(command, "Ctrl+");
+#endif
+            const auto sequence = keys->keySequence();
+            const bool searching = !text.isEmpty() || !sequence.isEmpty();
+            int visible = 0;
+            for (const auto &row : rows) {
+                bool matchesText = row.item->text(0).contains(text, Qt::CaseInsensitive);
+                bool matchesKey = sequence.isEmpty();
+                for (const auto &key : selected(row)) {
+                    matchesKey |= sequence.matches(key) != QKeySequence::NoMatch;
+                    if (!matchesText)
+                        matchesText = key.toString(QKeySequence::NativeText).contains(text, Qt::CaseInsensitive) ||
+                                      key.toString(QKeySequence::PortableText).contains(keyText, Qt::CaseInsensitive);
+                }
+                const bool hideAdvanced = !searching && !advanced->isChecked() && row.action &&
+                                          row.action->property("commandAdvanced").toBool();
+                const bool show = matchesText && matchesKey && !hideAdvanced;
+                row.item->setHidden(!show);
+                visible += show;
             }
+            count->setText(!searching ? QString{} : visible ? QString("%1 个操作").arg(visible) : "没有匹配的操作");
         };
-        connect(filter,&QLineEdit::textChanged,this,updateFilter);
-        connect(advanced,&QCheckBox::toggled,this,updateFilter);updateFilter();
+        keys->preview = updateFilter;
+        connect(keys, &QKeySequenceEdit::keySequenceChanged, this, updateFilter);
+        connect(filter, &QLineEdit::textChanged, this, updateFilter);
+        connect(advanced, &QCheckBox::toggled, this, updateFilter);
+        for (const auto &row : rows)
+            for (auto input : {row.edit, row.alternate})
+                connect(input, &QKeySequenceEdit::editingFinished, this, updateFilter, Qt::QueuedConnection);
+        updateFilter();
         auto footer=new QHBoxLayout;
         auto note=new QLabel("支持修改、清空和组合快捷键，保存后生效。");note->setWordWrap(true);footer->addWidget(note,1);
         auto reset=new QPushButton("恢复默认");footer->addWidget(reset);layout->addLayout(footer);
-        connect(reset,&QPushButton::clicked,this,[this]{
+        connect(reset,&QPushButton::clicked,this,[this,updateFilter]{
             QScopedValueRollback<bool> guard(resolving,true);externalDraft.clear();
-            for(auto& row:rows){
-            auto keys=parse(row.action->property("defaultShortcuts"));
-            row.edit->setKeySequence(keys.value(0));row.alternate->setKeySequence(keys.value(1));
-            acceptedKeys[row.edit]=keys.value(0);acceptedKeys[row.alternate]=keys.value(1);
-        }});
+            for (auto &row : rows) {
+                if (!row.action) continue;
+                auto defaults = parse(row.action->property("defaultShortcuts"));
+                row.edit->setKeySequence(defaults.value(0));
+                row.alternate->setKeySequence(defaults.value(1));
+                acceptedKeys[row.edit] = defaults.value(0);
+                acceptedKeys[row.alternate] = defaults.value(1);
+            }
+            updateFilter();
+        });
     }
     bool resolvePendingConflicts(){
         QList<QKeySequenceEdit*> pending;
