@@ -31,6 +31,11 @@ struct RenameResult {
     bool changed = false;
 };
 QString renamedPath(const QString &path, const QString &before, const QString &after);
+struct MoveResult {
+    QMap<QString, QString> moved;
+    QString error;
+};
+MoveResult moveFiles(const QString &root, const QStringList &files, const QString &folder);
 QString trashFile(const QString &root, const QString &relative);
 RenameResult renamePath(const QString &root, const QString &relative, const QString &name);
 } // namespace documents

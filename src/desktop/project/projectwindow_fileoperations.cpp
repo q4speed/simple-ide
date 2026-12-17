@@ -80,28 +80,14 @@ void ProjectWindow::renameProjectPath(const QString &path) {
         return;
     const auto parent = QFileInfo(path).path();
     const auto planned = parent == "." ? name : parent + "/" + name;
-    auto affected = [&](const QString &value) { return value == path || value.startsWith(path + "/"); };
     auto fail = [&](const QString &error) {
         message(error, systemmessages::State::Error);
         dialogui::notice(this, "重命名", error);
     };
-    for (auto it = docs.cbegin(); it != docs.cend(); ++it) {
-        if (!affected(it->path) && (it->path == planned || it->path.startsWith(planned + "/"))) {
-            fail("目标名称已有打开的文件，请先关闭该文件再重试。");
-            return;
-        }
-        if (affected(it->path)) {
-            const auto next = documents::renamedPath(it->path, path, planned);
-            if (next != it->path && QFileInfo::exists(draftFile(owner->root, next))) {
-                fail("目标名称已有未恢复的草稿，请先恢复或清理该草稿后重试。");
-                return;
-            }
-        }
-        if (affected(it->path) && it.key()->code->isModified() &&
-            !storeDraft(draftFile(owner->root, it->path), {it->disk, it.key()->code->text()})) {
-            fail("无法保存草稿恢复副本，未执行重命名。");
-            return;
-        }
+    const auto error = preparePathChange(path, planned);
+    if (!error.isEmpty()) {
+        fail(error);
+        return;
     }
     const auto result = documents::renamePath(owner->root, path, name);
     if (!result.changed) {
@@ -109,49 +95,102 @@ void ProjectWindow::renameProjectPath(const QString &path) {
             fail(result.error);
         return;
     }
+    applyPathChange(path, result.path);
+    console->refreshLocalChanges();
+    updateMode();
+    scan(true);
+    if (!result.error.isEmpty())
+        fail(result.error);
+}
+
+void ProjectWindow::moveProjectFiles(const QStringList &paths, const QString &folder) {
+    if (!ws || paths.isEmpty())
+        return;
+    for (const auto &path : paths) {
+        const auto name = QFileInfo(path).fileName();
+        const auto dest = folder.isEmpty() ? name : folder + "/" + name;
+        if (path == dest)
+            continue;
+        auto error = preparePathChange(path, dest);
+        if (error.isEmpty() && QFileInfo::exists(draftFile(ws->root, dest)))
+            error = "目标位置已有未恢复的草稿。";
+        if (!error.isEmpty()) {
+            dialogui::notice(this, "移动文件", error + "\n" + dest);
+            return;
+        }
+    }
+    const auto result = documents::moveFiles(ws->root, paths, folder);
+    for (auto it = result.moved.cbegin(); it != result.moved.cend(); ++it)
+        applyPathChange(it.key(), it.value());
+    if (!result.moved.isEmpty()) {
+        console->refreshLocalChanges();
+        updateMode();
+        scan(true);
+    }
+    if (!result.error.isEmpty())
+        dialogui::notice(this, "移动文件", result.error);
+}
+
+QString ProjectWindow::preparePathChange(const QString &path, const QString &planned) {
+    auto affected = [&](const QString &value) { return value == path || value.startsWith(path + "/"); };
+    for (auto it = docs.cbegin(); it != docs.cend(); ++it) {
+        if (!affected(it->path) && (it->path == planned || it->path.startsWith(planned + "/"))) {
+            return "目标名称已有打开的文件，请先关闭该文件再重试。";
+        }
+        if (affected(it->path)) {
+            const auto next = documents::renamedPath(it->path, path, planned);
+            if (next != it->path && QFileInfo::exists(draftFile(ws->root, next))) {
+                return "目标名称已有未恢复的草稿，请先恢复或清理该草稿后重试。";
+            }
+        }
+        if (affected(it->path) && it.key()->code->isModified() &&
+            !storeDraft(draftFile(ws->root, it->path), {it->disk, it.key()->code->text()})) {
+            return "无法保存草稿恢复副本，未更改文件路径。";
+        }
+    }
+    return {};
+}
+
+void ProjectWindow::applyPathChange(const QString &path, const QString &destination) {
+    const QFileInfo source(QDir(ws->root).filePath(path));
     for (auto window : findChildren<QWidget *>()) {
         if (!window->isWindow() || window->windowFilePath().isEmpty())
             continue;
         const auto next = documents::renamedPath(window->windowFilePath(), source.absoluteFilePath(),
-                                                 QDir(owner->root).filePath(result.path));
+                                                 QDir(ws->root).filePath(destination));
         if (next != window->windowFilePath()) {
             window->setWindowFilePath(next);
-            window->setWindowTitle(QDir(owner->root).relativeFilePath(next));
+            window->setWindowTitle(QDir(ws->root).relativeFilePath(next));
         }
     }
     ++pathRevision;
-    runController->renamed(source.absoluteFilePath(), QDir(owner->root).filePath(result.path));
-    codeNavigation->renamed(source.absoluteFilePath(), QDir(owner->root).filePath(result.path));
-    renameOpenDocuments(path, result.path);
+    runController->renamed(source.absoluteFilePath(), QDir(ws->root).filePath(destination));
+    codeNavigation->renamed(source.absoluteFilePath(), QDir(ws->root).filePath(destination));
+    renameOpenDocuments(path, destination);
     for (const auto &watched : watcher.files() + watcher.directories()) {
         const auto next = documents::renamedPath(watched, source.absoluteFilePath(),
-                                                 QDir(owner->root).filePath(result.path));
+                                                 QDir(ws->root).filePath(destination));
         if (next != watched) {
             watcher.removePath(watched);
             watcher.addPath(next);
         }
     }
-    fileTree->renameTreeItems(path, result.path);
+    fileTree->renameTreeItems(path, destination);
     if (contextPath)
-        *contextPath = result.path;
+        *contextPath = destination;
     if (snapshot.gitRepository) {
-        QDir repo(owner->root);
+        QDir repo(ws->root);
         while (!QFileInfo::exists(repo.filePath(".git")) && !repo.isRoot())
             repo.cdUp();
         if (QFileInfo::exists(repo.filePath(".git"))) {
             const auto error =
                 changelists::Store::acquire(repo.path())
                     ->renamedPaths(repo.relativeFilePath(source.absoluteFilePath()),
-                                   repo.relativeFilePath(QDir(owner->root).filePath(result.path)));
+                                   repo.relativeFilePath(QDir(ws->root).filePath(destination)));
             if (!error.isEmpty())
-                message("重命名已完成，更新改动分类失败：" + error, systemmessages::State::Error);
+                message("路径已更新，更新改动分类失败：" + error, systemmessages::State::Error);
         }
     }
-    console->refreshLocalChanges();
-    updateMode();
-    scan(true);
-    if (!result.error.isEmpty())
-        fail(result.error);
 }
 
 void ProjectWindow::renameOpenDocuments(const QString &path, const QString &destination) {

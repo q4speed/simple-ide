@@ -278,6 +278,9 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     l->setContentsMargins(0, 0, 0, 0);
     auto projectTree = new ProjectTree;
     projectTree->deleteRequested = [this](const QString &path) { deleteProjectFile(path); };
+    projectTree->moveRequested = [this](const QStringList &paths, const QString &folder) {
+        moveProjectFiles(paths, folder);
+    };
     tree = projectTree;
     fileTree = new ProjectFileTree(tree);
     tree->setHeaderHidden(true);

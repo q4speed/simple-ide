@@ -90,6 +90,9 @@ class ProjectWindow : public QMainWindow {
     void scan(bool urgent = false);
     void baseline(Editor *e);
     void refreshTreeColors();
+    void moveProjectFiles(const QStringList &paths, const QString &folder);
+    QString preparePathChange(const QString &path, const QString &planned);
+    void applyPathChange(const QString &path, const QString &destination);
     void renameOpenDocuments(const QString &, const QString &);
     void history(bool file, const QString &explicitPath = QString());
     void rebuildExtensions(bool force = false);

@@ -63,6 +63,18 @@ int main(int argc, char **argv) {
         check(read(outside.filePath("external.txt")) == "outside", "outside file unchanged");
 #endif
         put(root.filePath("folder/nested/item.py"), "original\n");
+        put(root.filePath("dest/existing.txt"), "keep");
+        put(root.filePath("existing.txt"), "conflict");
+        put(root.filePath("other/occupied.txt"), "other");
+        check(!documents::moveFiles(root.path(), {"TWO.txt", "existing.txt"}, "dest").error.isEmpty() &&
+                  read(root.filePath("TWO.txt")) == "one" && read(root.filePath("dest/existing.txt")) == "keep",
+              "preflight the entire batch before moving anything");
+        check(!documents::moveFiles(root.path(), {"occupied.txt", "other/occupied.txt"}, "dest").error.isEmpty(),
+              "reject duplicate destination names");
+        check(!documents::moveFiles(root.path(), {"TWO.txt"}, "..").error.isEmpty() &&
+                  !documents::moveFiles(root.path(), {"folder"}, "dest").error.isEmpty() &&
+                  !documents::moveFiles(root.path(), {"TWO.txt"}, "alias").error.isEmpty(),
+              "reject escapes, directory sources and linked destinations");
         QProcess git;
         git.setWorkingDirectory(root.path());
         git.start("git", {"init", "-q"});
@@ -111,6 +123,52 @@ int main(int argc, char **argv) {
         check(editor->code->text() == "original\n", "user typing must be undoable before rename");
         editor->code->redo();
 
+        auto tree = static_cast<ProjectTree *>(w.tree);
+        check(tree->selectionMode() == QAbstractItemView::ExtendedSelection &&
+                  tree->dragEnabled() && tree->viewport()->acceptDrops(), "tree accepts multi-file drags");
+        auto click = [&](const QString &path, Qt::KeyboardModifiers modifiers) {
+            auto item = treeItem(path);
+            check(item, "source item exists");
+            tree->scrollToItem(item);
+            QTest::mouseClick(tree->viewport(), Qt::LeftButton, modifiers, tree->visualItemRect(item).center());
+        };
+        auto drop = [&](const QString &folder) {
+            std::unique_ptr<QMimeData> mime(tree->mimeData(tree->selectedItems()));
+            auto item = treeItem(folder);
+            check(item && mime, "internal file drag");
+            tree->scrollToItem(item);
+            auto point = tree->visualItemRect(item).center();
+            QDragEnterEvent enter(point, Qt::MoveAction, mime.get(), Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(tree->viewport(), &enter);
+            QDragMoveEvent move(point, Qt::MoveAction, mime.get(), Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(tree->viewport(), &move);
+            if (folder == "dest")
+                check(await([&] { return item->isExpanded(); }), "hover expands a collapsed target");
+            QDropEvent release(point, Qt::MoveAction, mime.get(), Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(tree->viewport(), &release);
+            check(enter.isAccepted() && move.isAccepted() && release.isAccepted(), "folder accepts move");
+        };
+        click("existing.txt", Qt::NoModifier);
+        click("TWO.txt", Qt::ShiftModifier);
+        check(tree->selectedItems().size() >= 3, "shift selects a range of files");
+        check(!tree->mimeData({treeItem("folder")}), "folders are not file drag sources");
+        click("folder/nested/item.py", Qt::NoModifier);
+        click("TWO.txt", Qt::ControlModifier);
+        check(tree->selectedItems().size() == 2, "select files from different folders");
+        drop("dest");
+        check(read(root.filePath("dest/item.py")) == "original\n" && read(root.filePath("dest/TWO.txt")) == "one" &&
+                  !treeItem("TWO.txt") && treeItem("dest/item.py")->parent() == treeItem("dest"),
+              "move selection on disk and in tree");
+        check(editor->code->isModified() && editor->code->text() == draft &&
+                  w.tabs->tabToolTip(w.tabs->indexOf(editor)) == "dest/item.py" &&
+                  restoreDraft(draftFile(workspaceRoot, "dest/item.py")).has_value(),
+              "preserve unsaved buffer and move draft");
+        click("dest/TWO.txt", Qt::NoModifier);
+        drop("");
+        check(read(root.filePath("TWO.txt")) == "one", "single file moves to project root");
+        click("dest/item.py", Qt::NoModifier);
+        drop("folder/nested");
+        check(read(root.filePath("folder/nested/item.py")) == "original\n", "move editor back");
         auto rename = [&](const QString &path, const QString &name) {
             bool seen = false;
             QTimer::singleShot(0, &w, [&] {

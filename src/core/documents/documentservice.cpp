@@ -130,3 +130,54 @@ documents::RenameResult documents::renamePath(const QString &root, const QString
         return failed("重命名失败，请检查目录权限、名称长度或文件是否被占用。");
     return {resultPath, {}, true};
 }
+
+documents::MoveResult documents::moveFiles(const QString &root, const QStringList &files, const QString &folder) {
+    const auto canonical = QDir(root).canonicalPath();
+    const QDir base(canonical);
+    const auto valid = [](const QString &path) {
+        return !path.isEmpty() && path != "." && path != ".." && !path.startsWith("../") &&
+               QDir::isRelativePath(path) && QDir::cleanPath(path) == path &&
+               !path.split('/').contains(".git", Qt::CaseInsensitive);
+    };
+    if (root.isEmpty() || canonical.isEmpty() || (!folder.isEmpty() && !valid(folder)))
+        return {{}, "目标目录无效。"};
+    const QFileInfo target(folder.isEmpty() ? canonical : base.filePath(folder));
+    if (!target.isDir() || target.isSymLink() || target.canonicalFilePath() != target.absoluteFilePath())
+        return {{}, "目标目录不存在或经过符号链接。"};
+
+    QMap<QString, QString> plan;
+    QSet<QString> names;
+    for (const auto &path : files) {
+        const QFileInfo source(base.filePath(path));
+        if (!valid(path) || !source.isFile() || source.isSymLink() ||
+            source.canonicalFilePath() != source.absoluteFilePath())
+            return {{}, "无法移动文件，请检查路径和符号链接。\n" + path};
+        const auto dest = folder.isEmpty() ? source.fileName() : folder + "/" + source.fileName();
+        if (dest == path)
+            continue;
+        const QFileInfo existing(base.filePath(dest));
+        if (names.contains(dest) || existing.exists() || existing.isSymLink())
+            return {{}, "目标位置存在同名冲突，未移动任何文件。\n" + dest};
+        names.insert(dest);
+        plan.insert(path, dest);
+    }
+
+    MoveResult result;
+    for (auto it = plan.cbegin(); it != plan.cend(); ++it) {
+        if (QFile::rename(base.filePath(it.key()), base.filePath(it.value()))) {
+            result.moved.insert(it.key(), it.value());
+            continue;
+        }
+        result.error = "移动失败，请检查目录权限和文件占用情况。\n" + it.key();
+        // Only report paths that actually changed if a rollback also fails.
+        for (const auto &from : result.moved.keys()) {
+            const auto to = result.moved.value(from);
+            if (QFile::rename(base.filePath(to), base.filePath(from)))
+                result.moved.remove(from);
+            else
+                result.error += "\n无法移回原位置，文件保留在 " + to;
+        }
+        break;
+    }
+    return result;
+}

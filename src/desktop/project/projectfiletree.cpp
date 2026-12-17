@@ -10,7 +10,116 @@ namespace {
 constexpr int PathRole = Qt::UserRole + 1;
 constexpr int IgnoredLoadedRole = Qt::UserRole + 3;
 constexpr int TrackedLoadedRole = Qt::UserRole + 5;
+class FileDrag final : public QMimeData {
+  public:
+    const ProjectTree *source;
+    QStringList paths;
+    explicit FileDrag(const ProjectTree *tree) : source(tree) {
+        setData("application/x-simple-ide-project-files", "move");
+    }
+};
 } // namespace
+
+QMimeData *ProjectTree::mimeData(const QList<QTreeWidgetItem *> &items) const {
+    auto data = std::make_unique<FileDrag>(this);
+    for (auto item : items) {
+        const auto path = item->data(0, Qt::UserRole).toString();
+        if (path.isEmpty())
+            return nullptr;
+        data->paths << path;
+    }
+    return data->paths.isEmpty() ? nullptr : data.release();
+}
+
+void ProjectTree::startDrag(Qt::DropActions) {
+    // The filesystem owns the move. Qt's default startDrag would remove the source rows again.
+    auto data = static_cast<FileDrag *>(mimeData(selectedItems()));
+    if (!data)
+        return;
+    auto drag = new QDrag(this);
+    drag->setMimeData(data);
+    QLabel label(data->paths.size() == 1 ? QFileInfo(data->paths.first()).fileName()
+                                         : QString("%1 个文件").arg(data->paths.size()));
+    label.setTextFormat(Qt::PlainText);
+    label.setMargin(5);
+    label.adjustSize();
+    drag->setPixmap(label.grab());
+    drag->setHotSpot(QPoint(-8, -8));
+    activeDrag = data;
+    drag->exec(Qt::MoveAction);
+    activeDrag.clear();
+}
+
+const QMimeData *ProjectTree::dragData(const QDropEvent *event) const {
+    // Some native drag backends wrap the original MIME object.
+    return event->source() == this && activeDrag ? activeDrag.data() : event->mimeData();
+}
+
+void ProjectTree::dragEnterEvent(QDragEnterEvent *event) {
+    QTreeWidget::dragEnterEvent(event);
+    auto data = dynamic_cast<const FileDrag *>(dragData(event));
+    if (data && data->source == this && event->possibleActions().testFlag(Qt::MoveAction)) {
+        event->setDropAction(Qt::MoveAction);
+        event->accept();
+    } else {
+        event->ignore();
+    }
+}
+
+QTreeWidgetItem *ProjectTree::destination(const QDropEvent *event) const {
+    auto data = dynamic_cast<const FileDrag *>(dragData(event));
+    auto item = itemAt(event->position().toPoint());
+    if (!data || data->source != this || !item || item->data(0, Qt::UserRole).isValid())
+        return nullptr;
+    const auto folder = item->data(0, PathRole).toString();
+    for (const auto &path : data->paths)
+        if (path.left(qMax(0, path.lastIndexOf('/'))) != folder)
+            return item;
+    return nullptr;
+}
+
+void ProjectTree::dragMoveEvent(QDragMoveEvent *event) {
+    QTreeWidget::dragMoveEvent(event); // Preserve edge scrolling.
+    auto folder = destination(event);
+    const auto index = indexFromItem(folder);
+    if (dropFolder != index) {
+        dropFolder = index;
+        expandTimer.stop();
+        if (folder && !folder->isExpanded())
+            expandTimer.start(600);
+        viewport()->update();
+    }
+    if (folder) {
+        event->setDropAction(Qt::MoveAction);
+        event->accept();
+    } else {
+        event->ignore();
+    }
+}
+
+void ProjectTree::dragLeaveEvent(QDragLeaveEvent *event) {
+    expandTimer.stop();
+    dropFolder = QModelIndex();
+    viewport()->update();
+    QTreeWidget::dragLeaveEvent(event);
+}
+
+void ProjectTree::dropEvent(QDropEvent *event) {
+    auto folder = destination(event);
+    expandTimer.stop();
+    dropFolder = QModelIndex();
+    viewport()->update();
+    setState(NoState);
+    if (!folder || !moveRequested) {
+        event->ignore();
+        return;
+    }
+    const auto paths = static_cast<const FileDrag *>(dragData(event))->paths;
+    const auto target = folder->data(0, PathRole).toString();
+    event->setDropAction(Qt::MoveAction);
+    event->accept();
+    moveRequested(paths, target);
+}
 
 ProjectFileTree::ProjectFileTree(QTreeWidget *view) : QObject(view), tree(view) {
     connect(tree, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem *item) {
@@ -93,6 +202,8 @@ void ProjectFileTree::populateIgnored(QTreeWidgetItem *item) {
             }
             for (const auto &child : children) {
                 auto relative = path + "/" + child.fileName();
+                if (treeNodes.contains(relative))
+                    continue;
                 bool directory = child.isDir() && !child.isSymLink();
                 auto node = new ProjectTreeItem(target, {child.fileName()});
                 node->setIcon(0, projectIcon(child.fileName(), directory));
@@ -243,6 +354,31 @@ void ProjectFileTree::refreshColors(QSet<QString> dirty) {
 }
 
 void ProjectFileTree::renameTreeItems(const QString &path, const QString &destination) {
+    if (auto item = node(path); item && QFileInfo(path).path() != QFileInfo(destination).path()) {
+        const auto parent = destination.left(qMax(0, destination.lastIndexOf('/')));
+        auto folder = node(parent);
+        if (!folder) {
+            removeFile(path);
+            return;
+        }
+        folder->setExpanded(true);
+        const bool current = tree->currentItem() == item;
+        item->parent()->removeChild(item);
+        folder->addChild(item);
+        treeNodes.remove(path);
+        treeNodes.insert(destination, item);
+        item->setData(0, PathRole, destination);
+        item->setData(0, Qt::UserRole, destination);
+        item->setData(0, ProjectTreeItem::GitIgnoredRole, snapshot.isIgnored(parent));
+        item->setToolTip(0, destination);
+        if (current)
+            tree->setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
+        item->setSelected(true);
+        folder->sortChildren(0, Qt::AscendingOrder);
+        if (pendingSavedColors.contains(path))
+            pendingSavedColors.insert(destination, pendingSavedColors.take(path));
+        return;
+    }
     layoutstate::renamedTreePaths(treeState, path, destination);
     QHash<QString, QByteArray> colors;
     for (auto it = pendingSavedColors.cbegin(); it != pendingSavedColors.cend(); ++it)
