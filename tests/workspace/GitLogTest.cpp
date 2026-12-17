@@ -236,8 +236,23 @@ int main(int argc, char **argv) {
             auto view = scoped->findChild<ChangedFilesView *>("gitLogFiles");
             return view->findPath(targetPath).isValid() && !view->findPath("src/main/example.txt").isValid();
         }), "file history scoped to editor");
+        auto clearScope = scoped->findChild<QToolButton *>("gitLogClearScope");
+        check(clearScope && clearScope->isVisible(), "file history offers return to project");
+        auto projectHistory = [&] {
+            auto view = scoped->findChild<ChangedFilesView *>("gitLogFiles");
+            return clearScope->isHidden() && !view->loading() &&
+                   view->findPath("src/main/example.txt").isValid();
+        };
+        clearScope->click();
+        check(await(projectHistory), "clear scope restores project files while editor stays open");
+        invoke("Show History");
+        window.open("src/main/example.txt");
+        check(tabs->currentWidget() != source && tabs->closePage(tabs->currentWidget()),
+              "close unrelated editor");
+        check(clearScope->isVisible(), "unrelated editor does not clear file history");
         code->undo();
         check(tabs->closePage(source), "close clean editor");
+        check(await(projectHistory), "closing source restores project history before reopening Git Log");
         check(QFile::remove(root.filePath("new/literal[1].txt")), "remove workspace copy");
         for (auto action : shortcuts::commands(&window))
             if (action->property("commandId") == "gitHistory") {

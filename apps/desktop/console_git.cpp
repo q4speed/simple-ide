@@ -98,6 +98,15 @@ void Console::showGitLog(const QString &root, const QString &path) {
             return;
         }
 }
+void Console::clearFileHistory(const QString &path) {
+    if (path.isEmpty())
+        return;
+    for (int i = 0; i < tabs->count(); ++i) {
+        auto log = dynamic_cast<GitLogPanel *>(tabs->widget(i));
+        if (log && log->scopePath() == path)
+            log->setPath({});
+    }
+}
 void Console::refreshGitLog() {
     for (int i = 0; i < tabs->count(); ++i)
         if (auto panel = dynamic_cast<GitLogPanel *>(tabs->widget(i)))

@@ -410,8 +410,9 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     editorTabs->confirmClose = [this](QWidget *page) { return confirm(static_cast<Editor *>(page)); };
     editorTabs->isModified = [](QWidget *page) { return static_cast<Editor *>(page)->code->isModified(); };
     editorTabs->release = [this](QWidget *page) {
-        discarded.remove(static_cast<Editor *>(page));
-        docs.remove(static_cast<Editor *>(page));
+        auto editor = static_cast<Editor *>(page);
+        discarded.remove(editor);
+        console->clearFileHistory(docs.take(editor).path);
         refreshTreeColors();
     };
     tabs->setTabsClosable(true);

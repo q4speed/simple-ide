@@ -42,7 +42,7 @@ struct GitLogPanel::Impl {
     ChangedFilesView *files;
     QLineEdit *filter;
     QLabel *status, *details, *scope;
-    QToolButton *more;
+    QToolButton *more, *clearScope;
     LatestTask<HistoryQuery, gitlog::Log> *logTask;
     LatestTask<DetailQuery, gitlog::Detail> *detailTask;
     LatestTask<GraphQuery, gitgraph::Graph> *graphTask;
@@ -64,7 +64,16 @@ struct GitLogPanel::Impl {
         scope = new QLabel;
         scope->setProperty("role", "muted");
         scope->setMaximumWidth(300);
+        scope->setTextFormat(Qt::PlainText);
         toolbar->addWidget(scope);
+        clearScope = new QToolButton;
+        clearScope->setObjectName("gitLogClearScope");
+        clearScope->setAutoRaise(true);
+        clearScope->setText("×");
+        clearScope->setToolTip("清除路径筛选，查看整个项目的提交历史");
+        clearScope->setAccessibleName(clearScope->toolTip());
+        toolbar->addWidget(clearScope);
+        QObject::connect(clearScope, &QToolButton::clicked, view, [this] { view->setPath({}); });
         auto refresh = new QToolButton;
         refresh->setObjectName("gitLogRefresh");
         refresh->setAutoRaise(true);
@@ -463,16 +472,17 @@ GitLogPanel::GitLogPanel(QString root, QString path, QWidget *parent)
     setPath(path);
 }
 GitLogPanel::~GitLogPanel() = default;
+const QString &GitLogPanel::scopePath() const { return impl->path; }
 void GitLogPanel::setPath(const QString &path) {
     const bool changed = impl->path != path;
-    if (changed)
-        impl->loaded = {};
     if (changed) {
+        impl->loaded = {};
         QSignalBlocker guard(impl->filter);
         impl->filter->clear();
         impl->ref.clear();
     }
     impl->path = path;
+    impl->clearScope->setVisible(!path.isEmpty());
     impl->scope->setText(path.isEmpty() ? "Project" : path);
     impl->scope->setToolTip(path.isEmpty() ? impl->root : path);
     impl->load();

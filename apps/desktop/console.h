@@ -17,6 +17,7 @@ class Console : public QWidget {
     void stopConfiguration(const QString &);
     void restartConfiguration(const QString &);
     void refreshGitLog();
+    void clearFileHistory(const QString &path);
     void refreshLocalChanges();
     void showGit(const QString &root);
     bool gitViewActive() const;

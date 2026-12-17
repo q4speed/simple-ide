@@ -160,6 +160,7 @@ void ProjectWindow::renameOpenDocuments(const QString &path, const QString &dest
             continue;
         auto editor = it.key();
         const auto oldPath = it->path;
+        console->clearFileHistory(oldPath);
         it->path = documents::renamedPath(oldPath, path, destination);
         ++it->reloadRequest;
         ++it->baselineRequest;
