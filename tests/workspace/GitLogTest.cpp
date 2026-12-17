@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "changedfilesview.h"
+#include "../support/Modal.h"
+#include "selectionhistory.h"
+#include "editortabs.h"
 #include "commitmodel.h"
 #include "gitlogpanel.h"
 #include "logmodel.h"
@@ -165,6 +168,76 @@ int main(int argc, char **argv) {
         git(root.path(), {"reset", "HEAD", "--", "new/literal1.txt"});
         check(await([&] { return colour() == theme::gitFileColor('?'); }),
               "tree returns pale red after unstage");
+        const QString targetPath = "new/literal[1].txt";
+        window.open(targetPath);
+        auto source = dynamic_cast<Editor *>(window.tabs->currentWidget());
+        check(source, "source editor opened");
+        auto code = source->code;
+        code->insertAt("unsaved\n", 0, 0);
+        auto fresh = selectionhistory::read({root.path(), targetPath, second, code->text(), 0, 0}, 0);
+        check(fresh.entries.isEmpty() && !fresh.error.isEmpty(), "pure local selection has no history");
+        auto shifted = selectionhistory::read({root.path(), targetPath, second, code->text(), 1, 1}, 0);
+        check(shifted.entries.size() == 2 && shifted.entries.first().oid == second &&
+                  shifted.entries.last().oid == initial, "selection follows local line insertion");
+        auto deletedLine = selectionhistory::read({root.path(), targetPath, second,
+            "owner: Team\nstatus: Draft\nnotes: Internal\ncategory: Project\n", 0, 0}, 0);
+        check(deletedLine.entries.size() == 1 && deletedLine.entries.first().oid == initial &&
+              deletedLine.entries.first().patch.contains("+owner: Team"), "selection follows local deletion");
+        auto openMenu = [&] {
+            auto point = code->viewport()->rect().center();
+            QContextMenuEvent event(QContextMenuEvent::Mouse, point, code->viewport()->mapToGlobal(point));
+            QApplication::sendEvent(code->viewport(), &event);
+            auto menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            check(menu && menu->findChild<QMenu *>("editorGitMenu"), "editor Git submenu");
+            return menu;
+        };
+        auto invoke = [&](QString label, bool enabled = true) {
+            auto menu = openMenu();
+            auto gitMenu = menu->findChild<QMenu *>("editorGitMenu");
+            for (auto action : gitMenu->actions()) {
+                if (action->text() != label)
+                    continue;
+                check(action->isEnabled() == enabled, "selection availability");
+                menu->hide();
+                if (enabled)
+                    action->trigger();
+                menu->deleteLater();
+                return;
+            }
+            check(false, "editor Git command missing");
+        };
+        invoke("Show History for Selection…", false);
+        code->setSelection(4, 0, 5, 0);
+        bool selectionOk = false;
+        whenModal("selectionHistory", [&] {
+            auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            auto list = dialog->findChild<QTreeWidget *>("selectionCommits");
+            auto patch = dialog->findChild<QPlainTextEdit *>("selectionPatch");
+            selectionOk = await([&] { return !patch->toPlainText().isEmpty(); }) &&
+                          list->topLevelItemCount() == 1 && list->topLevelItem(0)->text(0).contains("first commit") &&
+                          patch->toPlainText().contains("+notes: Internal") && !patch->toPlainText().contains("category:");
+            if (argc > 1)
+                dialog->grab().save(QString::fromLocal8Bit(argv[1]) + ".selection.png");
+            dialog->reject();
+        });
+        invoke("Show History for Selection…");
+        check(selectionOk, "selection history excludes next line and unrelated commit");
+        invoke("Show Diff");
+        auto local = dynamic_cast<Editor *>(window.tabs->currentWidget());
+        check(local && local != source && await([&] { return local->hasChanges(); }) &&
+              local->code->text() == code->text() && local->code->isReadOnly() &&
+              local->findChild<QsciScintilla *>("originalDocument")->text().startsWith("title: Second"),
+              "local diff includes unsaved changes");
+        auto tabs = static_cast<EditorTabs *>(window.tabs);
+        tabs->closePage(local);
+        invoke("Show History");
+        auto scoped = window.findChild<QWidget *>("gitLogPanel");
+        check(scoped && await([&] {
+            auto view = scoped->findChild<ChangedFilesView *>("gitLogFiles");
+            return view->findPath(targetPath).isValid() && !view->findPath("src/main/example.txt").isValid();
+        }), "file history scoped to editor");
+        code->undo();
+        check(tabs->closePage(source), "close clean editor");
         check(QFile::remove(root.filePath("new/literal[1].txt")), "remove workspace copy");
         for (auto action : shortcuts::commands(&window))
             if (action->property("commandId") == "gitHistory") {

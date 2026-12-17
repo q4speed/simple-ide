@@ -467,6 +467,11 @@ void GitLogPanel::setPath(const QString &path) {
     const bool changed = impl->path != path;
     if (changed)
         impl->loaded = {};
+    if (changed) {
+        QSignalBlocker guard(impl->filter);
+        impl->filter->clear();
+        impl->ref.clear();
+    }
     impl->path = path;
     impl->scope->setText(path.isEmpty() ? "Project" : path);
     impl->scope->setToolTip(path.isEmpty() ? impl->root : path);

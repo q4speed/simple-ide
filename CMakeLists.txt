@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(SimpleIDE VERSION 0.1.92 LANGUAGES C CXX)
+project(SimpleIDE VERSION 0.1.93 LANGUAGES C CXX)
 add_library(ide_review src/review/ChangeTree.cpp)
 target_compile_features(ide_review PUBLIC cxx_std_20)
 target_include_directories(ide_review PUBLIC src)
@@ -62,7 +62,7 @@ add_library(ide_documents src/documents/documentservice.cpp)
 target_compile_features(ide_documents PUBLIC cxx_std_20)
 target_include_directories(ide_documents PUBLIC src/documents)
 target_link_libraries(ide_documents PUBLIC Qt6::Core)
-add_library(ide_comparison src/review/comparison.cpp)
+add_library(ide_comparison src/review/comparison.cpp src/review/selectionhistory.cpp)
 target_compile_features(ide_comparison PUBLIC cxx_std_20)
 target_include_directories(ide_comparison PUBLIC src/review)
 target_link_libraries(ide_comparison PUBLIC ide_git_core Qt6::Core)
@@ -131,7 +131,7 @@ target_compile_features(ide_image_preview PUBLIC cxx_std_20)
 target_include_directories(ide_image_preview PUBLIC apps/desktop)
 target_link_libraries(ide_image_preview PUBLIC ide_layout Qt6::Widgets)
 add_library(ide_project_ui
-  apps/desktop/codenavigation.cpp apps/desktop/navigationsettings.cpp apps/desktop/runcontroller.cpp apps/desktop/runconfigurationdialog.cpp apps/desktop/projectwindow_construction.cpp apps/desktop/projectwindow_documents.cpp
+  apps/desktop/codenavigation.cpp apps/desktop/navigationsettings.cpp apps/desktop/runcontroller.cpp apps/desktop/runconfigurationdialog.cpp apps/desktop/projectwindow_construction.cpp apps/desktop/projectwindow_documents.cpp apps/desktop/projectwindow_editorgit.cpp
   apps/desktop/projectfiletree.cpp apps/desktop/projectwindow_workspace.cpp apps/desktop/projectwindow_fileoperations.cpp apps/desktop/projectwindow_extensions.cpp apps/desktop/extensionmanager.cpp
   apps/desktop/searchpanel.cpp apps/desktop/debugsession.cpp apps/desktop/console.cpp apps/desktop/console_git.cpp apps/desktop/console_terminal.cpp apps/desktop/terminalshells.cpp apps/desktop/logview.cpp)
 target_compile_features(ide_project_ui PUBLIC cxx_std_20)

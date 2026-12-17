@@ -165,8 +165,10 @@ void ProjectWindow::open(const QString &path) {
             open(rel);
     };
     e->load(ws->root + "/" + path, decoded.text, deleted || !decoded.format.utf8);
-    if (!deleted && decoded.format.utf8)
+    if (!deleted && decoded.format.utf8) {
+        attachEditorGit(e);
         codeNavigation->attach(e, QDir::cleanPath(abs));
+    }
     tabs->setCurrentIndex(tabs->addTab(e, projectIcon(path, false), QFileInfo(path).fileName()));
     e->applyShortcuts();
     tabs->setTabToolTip(tabs->indexOf(e), path);
@@ -252,12 +254,17 @@ void ProjectWindow::message(QString s, systemmessages::State state) {
     systemmessages::center().publish("工作区", s, state, {}, ws ? ws->root : QString{});
 }
 
-void ProjectWindow::openRevisionDiff(QString path, QString parent, QString oid) {
+void ProjectWindow::openRevisionDiff(QString path, QString parent, QString oid,
+                                     std::optional<QString> current) {
     if (!ws)
         return;
-    const auto key = oid + "/" + path;
+    const auto key = (current ? QString("working") : oid) + "/" + path;
     for (int i = 0; i < tabs->count(); ++i) {
         if (tabs->widget(i)->property("revisionDiff").toString() == key) {
+            if (current) {
+                static_cast<EditorTabs *>(tabs)->closePage(tabs->widget(i));
+                break;
+            }
             tabs->setCurrentIndex(i);
             return;
         }
@@ -267,13 +274,18 @@ void ProjectWindow::openRevisionDiff(QString path, QString parent, QString oid) 
     editor->code->setReadOnly(true);
     auto root = ws->root;
     auto revisions = (parent.isEmpty() ? QString("空版本") : parent.left(10)) + "  →  " + oid.left(10);
-    auto title = "Diff · " + QFileInfo(path).fileName() + " · " + oid.left(8);
+    if (current)
+        revisions = (parent.isEmpty() ? QString("空版本") : "HEAD " + parent.left(10)) + "  →  当前编辑内容";
+    auto title = "Diff · " + QFileInfo(path).fileName() + " · " + (current ? QString("Local") : oid.left(8));
     int index = tabs->addTab(editor, projectIcon(path, false), title);
     tabs->setTabToolTip(index, path + "\n" + revisions);
     tabs->setCurrentIndex(index);
     editor->code->setText("正在读取提交版本…");
-    tasks::read(editor, [root, parent, oid, path] {
-        return commitmodel::previewTrees(root, parent, oid, path);
+    tasks::read(editor, [root, parent, oid, path, current] {
+        auto value = commitmodel::previewTrees(root, parent, oid, path);
+        if (current && value.text)
+            value.after = *current;
+        return value;
     }, [this, editor, root, path, revisions](commitmodel::Preview result) {
         if (tabs->indexOf(editor) < 0)
             return;

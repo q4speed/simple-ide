@@ -69,7 +69,9 @@ class ProjectWindow : public QMainWindow {
     bool saveGitDrafts(const QString &operation, const QString &path = QString());
     Editor *active() const;
     void message(QString s, systemmessages::State state = systemmessages::State::Info);
-    void openRevisionDiff(QString path, QString parent, QString oid);
+    void attachEditorGit(Editor *);
+    void openRevisionDiff(QString path, QString parent, QString oid,
+                          std::optional<QString> current = {});
     void updateMode();
     bool save(Editor *e);
     bool confirm(Editor *e, bool defer = false);
