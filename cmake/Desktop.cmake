@@ -5,10 +5,19 @@ target_compile_features(ide_layout PUBLIC cxx_std_20)
 target_include_directories(ide_layout PUBLIC src/desktop)
 target_link_libraries(ide_layout PUBLIC Qt6::Widgets)
 
+add_library(ide_json_ui
+  src/desktop/preview/jsontab.cpp
+  src/desktop/preview/jsonpreview.cpp
+  src/desktop/preview/jsoncomparison.cpp)
+target_compile_features(ide_json_ui PUBLIC cxx_std_20)
+target_include_directories(ide_json_ui PUBLIC src/desktop)
+target_link_libraries(ide_json_ui PUBLIC ide_json ide_layout ide_tasks Qt6::Widgets)
+
 add_library(ide_editor
   src/desktop/editor/changeoverview.cpp
   src/desktop/editor/editorpresentation.cpp
   src/desktop/editor/editor.cpp
+  src/desktop/preview/previewhost.cpp
   src/desktop/editor/markdownpreview.cpp
   src/desktop/editor/syntaxlexer.cpp
   src/desktop/editor/rungutter.cpp)
@@ -94,4 +103,4 @@ add_library(ide_project_ui
   src/desktop/terminal/terminalshells.cpp
   src/desktop/console/logview.cpp)
 target_compile_features(ide_project_ui PUBLIC cxx_std_20)
-target_link_libraries(ide_project_ui PUBLIC ide_image_preview ide_navigation ide_terminal_ui ide_git_ui ide_projects ide_process ide_extensions ide_documents ide_workspace Qt6::Network)
+target_link_libraries(ide_project_ui PUBLIC ide_json_ui ide_image_preview ide_navigation ide_terminal_ui ide_git_ui ide_projects ide_process ide_extensions ide_documents ide_workspace Qt6::Network)

@@ -46,13 +46,19 @@ void ProjectTree::startDrag(Qt::DropActions) {
     drag->setPixmap(label.grab());
     drag->setHotSpot(QPoint(-8, -8));
     activeDrag = data;
-    drag->exec(Qt::MoveAction);
+    drag->exec(Qt::MoveAction | Qt::CopyAction, Qt::MoveAction);
     activeDrag.clear();
 }
 
 const QMimeData *ProjectTree::dragData(const QDropEvent *event) const {
     // Some native drag backends wrap the original MIME object.
     return event->source() == this && activeDrag ? activeDrag.data() : event->mimeData();
+}
+
+QString ProjectTree::draggedFile(const QDropEvent *event) const {
+    auto data = dynamic_cast<const FileDrag *>(dragData(event));
+    if (!data || data->source != this || data->paths.size() != 1) return {};
+    return data->paths.first();
 }
 
 void ProjectTree::dragEnterEvent(QDragEnterEvent *event) {

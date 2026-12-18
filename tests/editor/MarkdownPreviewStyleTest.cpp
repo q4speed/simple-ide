@@ -52,7 +52,7 @@ int main(int argc, char **argv) {
         editor.resize(1000, 900);
         editor.show();
         editor.load("preview.md", source, false);
-        editor.setMarkdownMode(1);
+        editor.setPreviewMode(1);
         QTest::qWait(100);
         auto preview = editor.findChild<QTextBrowser *>("markdownPreview");
         auto doc = preview->document();
@@ -105,7 +105,7 @@ int main(int argc, char **argv) {
                 QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir().filePath("../../ARCHITECTURE.md"));
             check(architecture.open(QIODevice::ReadOnly), "architecture fixture");
             editor.load("ARCHITECTURE.md", QString::fromUtf8(architecture.readAll()), false);
-            editor.setMarkdownMode(1);
+            editor.setPreviewMode(1);
             editor.resize(1576, 1145);
             QTest::qWait(150);
             editor.grab().save(QString::fromLocal8Bit(argv[1]));

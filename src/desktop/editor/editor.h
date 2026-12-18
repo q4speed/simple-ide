@@ -7,7 +7,7 @@
 #include <QtWidgets>
 #include <optional>
 
-class MarkdownPreview;
+namespace previews { class Host; }
 class ChangeOverview;
 class Editor : public QWidget {
   public:
@@ -23,11 +23,11 @@ public:
     std::function<void(QString)> syntaxDiagnostic;
     bool hasChanges()const{return !hunks.isEmpty();}
     bool hasOriginalChanges()const{for(const auto& h:hunks)if(!h.old.isEmpty())return true;return false;}
-    bool isMarkdown()const{return markdown;}
-    int markdownMode()const{return currentMarkdownMode;}
-    void setMarkdownMode(int mode);
-    void setFilePath(const QString &path, bool allowMarkdown=true);
-    void load(const QString &path, const QString &text, bool readOnly,bool allowMarkdown=true);
+    bool hasPreview() const;
+    int previewMode() const;
+    void setPreviewMode(int mode, bool remember = true);
+    void setFilePath(const QString &path, bool allowPreview=true);
+    void load(const QString &path, const QString &text, bool readOnly,bool allowPreview=true);
     void loadRevisionDiff(const QString &path, const QString &before, const QString &after,
                           const QString &revisions);
     void setBaseline(QString text);
@@ -44,29 +44,16 @@ public:
     bool changeGutterHovered = false;
     ChangeOverview* changeOverview;
     RunGutter* runGutter;
-    QWidget* sourcePane;
-    QSplitter* markdownSplit;
-    MarkdownPreview* markdownPreview;
-    QTimer previewTimer;
-    bool markdown=false;
-    int currentMarkdownMode=2;
-    void updateMarkdown();
+    previews::Host *preview;
     enum class ScrollSource { Current, Original, Preview };
     void requestScrollSync(ScrollSource source);
     QTimer scrollSyncTimer;
     std::optional<ScrollSource> pendingScrollSource;
-    bool markdownGeometryDirty=false;
     void syncCodeScroll(bool fromCurrent);
-    void syncMarkdownScroll(bool fromSource);
-    void rebuildMarkdownGeometry();
     bool syncingScroll=false;
     int lastCodeRow=-1, lastOriginalRow=-1;
-    bool markdownScrollFromSource=true;
-    // Markdown validity depends only on source text, whereas diff validity also
-    // depends on the asynchronously loaded baseline.
-    quint64 contentRevision=0, diffRevision=0, markdownRevision=0;
-    ScrollMapping diffMapping, markdownMapping;
-    QVector<QPair<int,int>> markdownBlocks;
+    quint64 diffRevision = 0;
+    ScrollMapping diffMapping;
     void highlight(const QString &path);
     void configureSyntax(QsciScintilla* target,const QString& path,bool original);
     void configureOriginalStyles();

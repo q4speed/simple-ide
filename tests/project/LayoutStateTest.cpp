@@ -97,14 +97,14 @@ int main(int argc, char **argv) {
             editor.resize(1000, 450);
             editor.show();
             editor.load("test.md", "# Title\ntext\n", false);
-            editor.setMarkdownMode(2);
+            editor.setPreviewMode(2);
             settle();
             auto s = editor.findChild<QSplitter *>("layout/editor.markdown");
             check(s && s->sizes().size() == 2, "editor uses shared layout component");
             move(s, 650, 350);
-            editor.setMarkdownMode(0);
+            editor.setPreviewMode(0);
             settle();
-            editor.setMarkdownMode(2);
+            editor.setPreviewMode(2);
             settle();
             check(qAbs(ratio(s) - .65) < .03, "Markdown mode switch preserves drag");
         }

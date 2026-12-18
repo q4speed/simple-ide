@@ -11,6 +11,8 @@ for module in sorted((root / "cmake").glob("*.cmake")):
     cmake += "\n" + module.read_text()
 desktop_headers = {path.relative_to(desktop_dir).as_posix() for path in desktop_dir.rglob("*.h")}
 allowed = {
+    "ide_json_ui": {"ide_json", "ide_layout", "ide_tasks", "Qt6::Widgets"},
+    "ide_json": {"Qt6::Core"},
     "ide_review": set(),
     "ide_changelists": {"Qt6::Core"},
     "ide_navigation": {"ide_process", "ide_languages", "Qt6::Core"},

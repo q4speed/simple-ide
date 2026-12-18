@@ -37,18 +37,18 @@ int main(int argc, char **argv) {
     }    editor.load("README.md","# Heading\n\n**Bold** and 中文\n",false);
     app.processEvents();
     auto preview=editor.findChild<QTextBrowser*>("markdownPreview");
-    auto source=editor.findChild<QWidget*>("markdownSource");
+    auto source=editor.findChild<QWidget*>("previewSource");
     if(!preview||!preview->isVisible()||!source->isVisible()||preview->toPlainText().contains("# Heading"))return 2;
     editor.code->append("\nLive update");
     editor.code->setModified(true);
     QTest::qWait(250);
     if(!preview->toPlainText().contains("Live update"))return 3;
-    editor.setMarkdownMode(1);
+    editor.setPreviewMode(1);
     if(source->isVisible()||!preview->isVisible()||!editor.code->isModified())return 4;
-    editor.setMarkdownMode(0);
+    editor.setPreviewMode(0);
     if(!source->isVisible()||preview->isVisible())return 5;
     editor.load("file.cpp","int x;",false);
-    if(editor.isMarkdown()||preview->isVisible())return 6;
+    if(editor.hasPreview()||editor.findChild<QTextBrowser*>("markdownPreview"))return 6;
 
     auto waitDiff=[&]{
         QElapsedTimer timer;timer.start();

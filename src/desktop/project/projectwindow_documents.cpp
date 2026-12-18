@@ -4,6 +4,7 @@
 #include "asyncresult.h"
 #include "commitmodel.h"
 #include "projectwindow_p.h"
+#include "preview/jsontab.h"
 #include "terminal/terminalview.h"
 bool ProjectWindow::confirmProjectClose() {
     if (!canClose())
@@ -80,8 +81,7 @@ void ProjectWindow::setSessionActive(bool active, const QStringList &opened) {
             action->setShortcuts(
                 shortcuts::parse(QSettings().value("shortcuts/" + action->property("commandId").toString(),
                                                    action->property("defaultShortcuts"))));
-        for (int i = 0; i < tabs->count(); ++i)
-            static_cast<Editor *>(tabs->widget(i))->applyFont();
+        updateTabFonts();
         for (auto view : console->findChildren<QPlainTextEdit *>())
             view->setFont(appearance::codeFont());
         for (auto view : console->findChildren<TerminalView *>())
@@ -248,7 +248,32 @@ bool ProjectWindow::saveGitDrafts(const QString &operation, const QString &path)
     return true;
 }
 
-Editor *ProjectWindow::active() const { return static_cast<Editor *>(tabs->currentWidget()); }
+Editor *ProjectWindow::active() const { return dynamic_cast<Editor *>(tabs->currentWidget()); }
+
+void ProjectWindow::updateTabFonts() {
+    for (int i = 0; i < tabs->count(); ++i) {
+        auto page = tabs->widget(i);
+        if (auto editor = dynamic_cast<Editor *>(page)) editor->applyFont();
+        else if (auto json = dynamic_cast<previews::JsonTab *>(page)) json->applyFont();
+    }
+}
+
+void ProjectWindow::showJsonTab(std::optional<QString> snapshot) {
+    auto tab = new previews::JsonTab;
+    tab->newTab = [this](std::optional<QString> text) { showJsonTab(std::move(text)); };
+    tab->projectFile = [this](const QDropEvent *event) {
+        auto relative = static_cast<ProjectTree *>(tree)->draggedFile(event);
+        return relative.isEmpty() ? QString{} : QDir(ws->root).filePath(relative);
+    };
+    tab->draft = [this](const QString &path) -> std::optional<QString> {
+        auto relative = QDir(ws->root).relativeFilePath(path);
+        for (auto it = docs.cbegin(); it != docs.cend(); ++it)
+            if (it->path == relative && it.key()->code->isModified()) return it.key()->code->text();
+        return {};
+    };
+    tabs->setCurrentIndex(tabs->addTab(tab, activityIcon(Activity::Json), QString("JSON %1").arg(++jsonTabNumber)));
+    tab->present(std::move(snapshot));
+}
 
 void ProjectWindow::message(QString s, systemmessages::State state) {
     systemmessages::center().publish("工作区", s, state, {}, ws ? ws->root : QString{});
@@ -312,9 +337,10 @@ void ProjectWindow::updateMode() {
         action->setEnabled(codeNavigation->canForward());
     runController->setCurrentFile(e && docs.contains(e) ? QDir(ws->root).filePath(docs[e].path) : QString{},
                                   e ? e->code->text(0) : QString{});
-    markdownActions->setVisible(e && e->isMarkdown());
-    if (e && e->isMarkdown())
-        markdownModeGroup->button(e->markdownMode())->setChecked(true);
+    viewJson->setVisible(e && docs.contains(e) && docs[e].path.endsWith(".json", Qt::CaseInsensitive));
+    previewActions->setVisible(e && e->hasPreview());
+    if (e && e->hasPreview())
+        previewModeGroup->button(e->previewMode())->setChecked(true);
     for (auto action : reviewActions) {
         bool usable = e && e->hasChanges();
         if (action->text() == "文件历史")
@@ -520,7 +546,8 @@ void ProjectWindow::openNavigationTarget(navigation::Location location) {
     }
     Editor *target = nullptr;
     for (int i = 0; i < tabs->count(); ++i) {
-        auto editor = static_cast<Editor *>(tabs->widget(i));
+        auto editor = dynamic_cast<Editor *>(tabs->widget(i));
+        if (!editor) continue;
         if (editor->property("navigationPath").toString() == path) {
             target = editor;
             break;

@@ -68,6 +68,9 @@ class ProjectWindow : public QMainWindow {
     QAction *command(const QString &id) const;
     bool saveGitDrafts(const QString &operation, const QString &path = QString());
     Editor *active() const;
+    int jsonTabNumber = 0;
+    void showJsonTab(std::optional<QString> snapshot = {});
+    void updateTabFonts();
     void message(QString s, systemmessages::State state = systemmessages::State::Info);
     void attachEditorGit(Editor *);
     void openRevisionDiff(QString path, QString parent, QString oid,
@@ -117,8 +120,9 @@ class ProjectWindow : public QMainWindow {
     CodeNavigation *codeNavigation=nullptr;
     void openNavigationTarget(navigation::Location);
     QMenu *extensions;
-    QWidget *markdownActions;
-    QButtonGroup *markdownModeGroup;
+    QToolButton *viewJson;
+    QWidget *previewActions;
+    QButtonGroup *previewModeGroup;
     QList<QAction *> reviewActions, repoActions;
     std::optional<QString> contextPath;
     bool treeTargetPreferred = false;

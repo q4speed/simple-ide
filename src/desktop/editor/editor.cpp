@@ -2,7 +2,7 @@
 #include "layout/layoutstate.h"
 #include "editor.h"
 #include "editorpresentation.h"
-#include "markdownpreview.h"
+#include "preview/previewhost.h"
 #include "common/appearance.h"
 #include "editorcommands.h"
 #include "syntaxlexer.h"
@@ -25,6 +25,8 @@
 #include <QtConcurrent>
 
 namespace {
+double scrollDocumentLine(QsciScintilla *);
+void scrollToDocumentLine(QsciScintilla *, double);
 // Scintilla retains the line markers for hit testing. Paint each visible run once,
 // including one row beyond either edge so scrolling never creates a false end cap.
 class SourceView final : public QsciScintilla {
@@ -69,12 +71,20 @@ class SourceView final : public QsciScintilla {
 
 Editor::Editor() {
     auto outer=new QVBoxLayout(this);outer->setContentsMargins(0,0,0,0);outer->setSpacing(0);
-    markdownSplit=new QSplitter;outer->addWidget(markdownSplit,1);
-    sourcePane=new QWidget;sourcePane->setObjectName("markdownSource");markdownSplit->addWidget(sourcePane);
-    auto preview=new MarkdownPreview;markdownPreview=preview;markdownSplit->addWidget(preview);
-    markdownSplit->setStretchFactor(0,1);markdownSplit->setStretchFactor(1,1);preview->hide();
-    preview->openLocal=[this](QString path){if(openLocal)openLocal(path);};
-    auto layout = new QVBoxLayout(sourcePane);
+    preview = new previews::Host;
+    outer->addWidget(preview, 1);
+    preview->read = [this] { return code->text(); };
+    preview->openLocal = [this](QString path) { if (openLocal) openLocal(path); };
+    preview->requestSync = [this](bool source) {
+        requestScrollSync(source ? ScrollSource::Current : ScrollSource::Preview);
+    };
+    preview->reveal = [this](int line, int column) {
+        if (previewMode() == 1) setPreviewMode(2, false);
+        code->setCursorPosition(line, column);
+        code->ensureLineVisible(line);
+        code->setFocus();
+    };
+    auto layout = new QVBoxLayout(preview->source);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     findBar = new QWidget;
@@ -162,7 +172,6 @@ Editor::Editor() {
         code->setFocus();
         requestScrollSync(ScrollSource::Current);
     };
-    layoutstate::splitter(markdownSplit,"editor.markdown",[](const QSplitter &){return QList<int>{1,1};});
     layoutstate::splitter(split,"editor.diff",[](const QSplitter &){return QList<int>{1,1};});
     static QThreadPool comparisonPool;static bool poolReady=false;if(!poolReady){poolReady=true;comparisonPool.setMaxThreadCount(2);}
     diffTask=new LatestTask<DiffInput,DiffOutput>(this,&comparisonPool,[](DiffInput input,processes::Cancellation cancel){return DiffOutput{compareDetailed(input.before,input.after,cancel),input.revision};});
@@ -189,15 +198,19 @@ Editor::Editor() {
         auto source=pendingScrollSource;
         pendingScrollSource.reset();
         if(!source)return;
-        if(markdownGeometryDirty){
-            QScopedValueRollback<bool> guard(syncingScroll,true);
-            markdownGeometryDirty=false;
-            rebuildMarkdownGeometry();
+        if (*source == ScrollSource::Original) {
+            syncCodeScroll(false);
+            return;
         }
-        switch(*source){
-        case ScrollSource::Current: syncCodeScroll(true);syncMarkdownScroll(true);break;
-        case ScrollSource::Original: syncCodeScroll(false);break;
-        case ScrollSource::Preview: syncMarkdownScroll(false);break;
+        if (*source == ScrollSource::Current)
+            syncCodeScroll(true);
+        if (previewMode() != 2) return;
+        QScopedValueRollback<bool> guard(syncingScroll, true);
+        if (*source == ScrollSource::Current) {
+            preview->syncFromSource(scrollDocumentLine(code));
+        } else if (auto line = preview->sourceLine()) {
+            scrollToDocumentLine(code, *line);
+            lastCodeRow = code->firstVisibleLine();
         }
     });
     connect(code, &QsciScintilla::SCN_UPDATEUI, this, [this](int updated) {
@@ -222,15 +235,6 @@ Editor::Editor() {
     code->viewport()->setMouseTracking(true);
     code->viewport()->installEventFilter(this);
     leftCode->viewport()->installEventFilter(this);
-    connect(markdownPreview->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { requestScrollSync(ScrollSource::Preview); });
-    connect(markdownPreview->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
-            this, [this] {
-        if (!syncingScroll && markdown && markdownRevision == contentRevision) {
-            markdownGeometryDirty=true;
-            if(!pendingScrollSource)
-                requestScrollSync(markdownScrollFromSource ? ScrollSource::Current : ScrollSource::Preview);
-        }
-    });
     code->setUtf8(true);
     code->setEolMode(QsciScintilla::EolUnix);
     code->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
@@ -280,13 +284,11 @@ Editor::Editor() {
             break;
         }
     });
-    previewTimer.setSingleShot(true);previewTimer.setInterval(180);
-    connect(code,&QsciScintilla::textChanged,this,[this]{if(markdown)previewTimer.start();});
-    connect(&previewTimer,&QTimer::timeout,this,[this]{if(markdownPreview->isVisible())updateMarkdown();});
     debounce.setSingleShot(true);
     debounce.setInterval(250);
     connect(code, &QsciScintilla::textChanged, this, [this] {
-        reviewPopup->hide();++revision;++contentRevision;
+        reviewPopup->hide();++revision;
+        preview->changed();
         changeOverview->setChanges({}, code->lines());
         debounce.start();
     });
@@ -387,28 +389,22 @@ void Editor::applyFont() {
         view->SendScintilla(QsciScintilla::SCI_SETEXTRAASCENT,extra/2);
         view->SendScintilla(QsciScintilla::SCI_SETEXTRADESCENT,extra-extra/2);
     }
-    markdownPreview->applyFont();
-    if(markdown&&markdownPreview->isVisible())updateMarkdown();
+    preview->applyFont();
     paintHunks();
 }
 void Editor::refreshLanguages() { highlight(languagePath);configureOriginalStyles();paintHunks();runGutter->setFile(runEntry?languagePath:QString{}); }
-void Editor::load(const QString &path, const QString &text, bool ro,bool allowMarkdown) {
+void Editor::load(const QString &path, const QString &text, bool ro,bool allowPreview) {
     clearBaseline();
     code->setText(text);
     code->setModified(false);
     code->setReadOnly(ro);
-    setFilePath(path, allowMarkdown);
+    setFilePath(path, allowPreview);
     applyFont();
 }
-void Editor::setFilePath(const QString &path, bool allowMarkdown) {
+void Editor::setFilePath(const QString &path, bool allowPreview) {
     highlight(path);
     runGutter->setFile(runEntry?path:QString{});
-    auto ext=QFileInfo(path).suffix().toLower();
-    markdown=allowMarkdown&&(ext=="md"||ext=="markdown"||ext=="mdown");
-    if(markdown){
-        markdownPreview->document()->setBaseUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()+"/"));
-        setMarkdownMode(qBound(0,QSettings().value("editor/markdownMode",2).toInt(),2));
-    }else{sourcePane->show();markdownPreview->hide();}
+    preview->bind(allowPreview ? path : QString{});
 }
 void Editor::clearBaseline() {
     scrollSyncTimer.stop();
@@ -599,7 +595,7 @@ void Editor::navigate(int delta) {
 
 void Editor::toggleSideBySide() {
     if (revisionSummary) return;
-    if(markdown)setMarkdownMode(0);
+    if (hasPreview()) setPreviewMode(0, false);
     if (leftCode->isVisible()) {
         leftCode->hide();
         return;
@@ -612,7 +608,8 @@ void Editor::toggleSideBySide() {
 }
 
 void Editor::showFind() {
-    if(markdown&&!sourcePane->isVisible())setMarkdownMode(2);
+    if (preview->focusSearch()) return;
+    if (previewMode() == 1) setPreviewMode(2, false);
     auto selection = code->selectedText();
     if (!selection.isEmpty() && !selection.contains('\n'))
         findInput->setText(selection);
@@ -622,18 +619,13 @@ void Editor::showFind() {
 }
 
 
-void Editor::setMarkdownMode(int mode){
-    if(!markdown)return;
+bool Editor::hasPreview() const { return preview->available(); }
+int Editor::previewMode() const { return preview->currentMode(); }
+void Editor::setPreviewMode(int mode, bool remember) {
+    if (!hasPreview()) return;
     reviewPopup->hide();
-    QSettings().setValue("editor/markdownMode",mode);
-    currentMarkdownMode=mode;
-    sourcePane->setVisible(mode!=1);markdownPreview->setVisible(mode!=0);
-    if(mode!=0)updateMarkdown();
-    if(mode==2){
-        markdownGeometryDirty=true;
-        requestScrollSync(ScrollSource::Current);
-    }
-    if(viewChanged)viewChanged();
+    preview->setMode(mode, remember);
+    if (viewChanged) viewChanged();
 }
 namespace {
 // Scintilla scrollbars count display rows, including wrapped lines. Map through
@@ -664,48 +656,4 @@ void Editor::syncCodeScroll(bool fromCurrent) {
     auto to = fromCurrent ? leftCode : code;
     scrollToDocumentLine(to, diffMapping.map(scrollDocumentLine(from), fromCurrent));
     (fromCurrent ? lastOriginalRow : lastCodeRow) = to->firstVisibleLine();
-}
-void Editor::rebuildMarkdownGeometry() {
-    markdownMapping.anchors.clear();
-    markdownMapping.anchors.append({0,0});
-    auto document = markdownPreview->document();
-    for (auto [line, position] : markdownBlocks) {
-        auto block = document->findBlock(position);
-        auto y = document->documentLayout()->blockBoundingRect(block).top();
-        // Table cells can share a source line. Keep one anchor for the row.
-        if (line <= markdownMapping.anchors.last().x()) continue;
-        if (y < markdownMapping.anchors.last().y()) continue;
-        markdownMapping.anchors.append({double(line), y});
-    }
-    markdownMapping.anchors.append({double(qMax(1,code->lines())), document->size().height()});
-}
-void Editor::syncMarkdownScroll(bool fromSource) {
-    if (syncingScroll || !markdown || currentMarkdownMode != 2 || markdownRevision != contentRevision
-        || previewTimer.isActive() || markdownMapping.anchors.isEmpty()) return;
-    QScopedValueRollback<bool> guard(syncingScroll, true);
-    markdownScrollFromSource = fromSource;
-    if (fromSource) {
-        markdownPreview->verticalScrollBar()->setValue(qRound(markdownMapping.map(scrollDocumentLine(code))));
-    } else {
-        scrollToDocumentLine(code, markdownMapping.map(markdownPreview->verticalScrollBar()->value(), true));
-        lastCodeRow=code->firstVisibleLine();
-    }
-}
-void Editor::updateMarkdown(){
-    auto text=code->text();
-    if(text.size()>1024*1024){
-        QScopedValueRollback<bool> guard(syncingScroll,true);
-        markdownMapping.anchors.clear();markdownBlocks.clear();
-        markdownPreview->setPlainText("文档较大，请使用编辑视图。预览支持 1 MiB 以内的文本。");return;
-    }
-    {
-        QScopedValueRollback<bool> guard(syncingScroll,true);
-        auto scroll=markdownPreview->verticalScrollBar()->value();
-        markdownPreview->setMarkdown(text);
-        markdownPreview->verticalScrollBar()->setValue(scroll);
-        markdownBlocks=markdownSourceBlocks(text,markdownPreview->document());
-        markdownRevision=contentRevision;
-        rebuildMarkdownGeometry();
-    }
-    requestScrollSync(ScrollSource::Current);
 }

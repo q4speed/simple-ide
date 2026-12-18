@@ -31,6 +31,7 @@ class ProjectTree final : public QTreeWidget {
 public:
     std::function<void(const QString &)> deleteRequested;
     std::function<void(const QStringList &, const QString &)> moveRequested;
+    QString draggedFile(const QDropEvent *event) const;
     QMimeData *mimeData(const QList<QTreeWidgetItem *> &items) const override;
 
 protected:

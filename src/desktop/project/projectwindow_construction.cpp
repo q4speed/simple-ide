@@ -4,6 +4,7 @@
 #include "layout/editorareafocus.h"
 #include "terminal/terminalview.h"
 #include "projectwindow_p.h"
+#include "preview/jsontab.h"
 ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     : QMainWindow(parent, parent ? Qt::Widget : Qt::Window) {
     extensionTasks = new AsyncTasks(this);
@@ -142,8 +143,8 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
         if (docs[editor].deleted)
             editor->load(QDir(ws->root).filePath(path), QString{}, true);
         baseline(editor);
-        if (editor->isMarkdown())
-            editor->setMarkdownMode(0);
+        if (editor->hasPreview())
+            editor->setPreviewMode(0, false);
         editor->code->setFocus();
         updateMode();
     });
@@ -240,8 +241,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
         auto revision = qApp->property("preferencesRevision").toLongLong() + 1;
         qApp->setProperty("preferencesRevision", revision);
         preferencesRevision = revision;
-        for (int i = 0; i < tabs->count(); ++i)
-            static_cast<Editor *>(tabs->widget(i))->applyFont();
+        updateTabFonts();
         for (auto view : console->findChildren<QPlainTextEdit *>())
             view->setFont(appearance::codeFont());
         for (auto view : console->findChildren<TerminalView *>())
@@ -359,6 +359,11 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     openTerminal->setIcon(activityIcon(Activity::Terminal));
     openTerminal->setToolTip("Terminal · 打开本地终端");
     bar->addAction(openTerminal);
+    auto jsonViewer = viewMenu->addAction(activityIcon(Activity::Json), "JSON 查看器", this,
+                                          [this] { showJsonTab(); });
+    shortcuts::bind(jsonViewer, "jsonViewer", "视图");
+    jsonViewer->setToolTip("JSON 查看器 · 粘贴内容或打开文件");
+    bar->addAction(jsonViewer);
     run->setIcon(activityIcon(Activity::Run));
 
     auto spacer = new QWidget;
@@ -410,10 +415,17 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
             if(editor && editor == active() && isVisible()) codeNavigation->prepare(editor);
         });
     });
-    editorTabs->confirmClose = [this](QWidget *page) { return confirm(static_cast<Editor *>(page)); };
-    editorTabs->isModified = [](QWidget *page) { return static_cast<Editor *>(page)->code->isModified(); };
+    editorTabs->confirmClose = [this](QWidget *page) {
+        auto editor = dynamic_cast<Editor *>(page);
+        return !editor || confirm(editor);
+    };
+    editorTabs->isModified = [](QWidget *page) {
+        auto editor = dynamic_cast<Editor *>(page);
+        return editor && editor->code->isModified();
+    };
     editorTabs->release = [this](QWidget *page) {
-        auto editor = static_cast<Editor *>(page);
+        auto editor = dynamic_cast<Editor *>(page);
+        if (!editor) return;
         discarded.remove(editor);
         console->clearFileHistory(docs.take(editor).path);
         refreshTreeColors();
@@ -430,13 +442,26 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     statusBar()->setContentsMargins(0, 0, 0, 0);
     statusBar()->addPermanentWidget(mode);
     shortcuts::bind(systemmessages::install(this,viewMenu), "systemMessages", "视图");
-    markdownActions = new QWidget(context);
-    auto markdownRow = new QHBoxLayout(markdownActions);
-    markdownRow->setContentsMargins(0, 0, 0, 0);
-    markdownRow->setSpacing(2);
-    markdownModeGroup = new QButtonGroup(this);
+    viewJson = new QToolButton(context);
+    viewJson->setObjectName("viewCurrentJson");
+    viewJson->setIcon(activityIcon(Activity::Json));
+    viewJson->setIconSize(QSize(19, 19));
+    viewJson->setToolTip("在 JSON 查看器中打开当前内容");
+    viewJson->setAccessibleName(viewJson->toolTip());
+    viewJson->hide();
+    controls->addWidget(viewJson);
+    connect(viewJson, &QToolButton::clicked, this, [this] {
+        auto editor = active();
+        if (editor && docs.contains(editor))
+            showJsonTab(editor->code->text());
+    });
+    previewActions = new QWidget(context);
+    auto previewRow = new QHBoxLayout(previewActions);
+    previewRow->setContentsMargins(0, 0, 0, 0);
+    previewRow->setSpacing(2);
+    previewModeGroup = new QButtonGroup(this);
     const QList<Activity> icons{Activity::Source, Activity::Preview, Activity::Split};
-    const QStringList labels{"编辑", "预览", "对比"};
+    const QStringList labels{"源码", "预览", "分屏"};
     for (int i = 0; i < icons.size(); ++i) {
         auto button = new QToolButton;
         button->setCheckable(true);
@@ -445,14 +470,14 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
         button->setIconSize(QSize(18, 18));
         button->setToolTip(labels[i]);
         button->setAccessibleName(labels[i]);
-        markdownModeGroup->addButton(button, i);
-        markdownRow->addWidget(button);
+        previewModeGroup->addButton(button, i);
+        previewRow->addWidget(button);
     }
-    controls->addWidget(markdownActions);
-    markdownActions->hide();
-    connect(markdownModeGroup, &QButtonGroup::idClicked, this, [this](int mode) {
+    controls->addWidget(previewActions);
+    previewActions->hide();
+    connect(previewModeGroup, &QButtonGroup::idClicked, this, [this](int mode) {
         if (active())
-            active()->setMarkdownMode(mode);
+            active()->setPreviewMode(mode);
     });
     tabs->setCornerWidget(context);
     m->addWidget(tabs);
@@ -559,9 +584,8 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     auto find = editMenu->addAction("查找…");
     find->setShortcut(QKeySequence::Find);
     connect(find, &QAction::triggered, this, [this] {
-        if (!active())
-            return;
-        active()->showFind();
+        if (auto json = dynamic_cast<previews::JsonTab *>(tabs->currentWidget())) json->find();
+        else if (auto editor = active()) editor->showFind();
     });
     auto jump = editMenu->addAction("跳到行…");
     jump->setShortcut(QKeySequence("Ctrl+L"));

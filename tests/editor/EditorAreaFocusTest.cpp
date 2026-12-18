@@ -151,7 +151,7 @@ int main(int argc, char **argv) {
               "restore after resize releases layout suspension");
         w.open("preview.md");
         auto editor = static_cast<Editor *>(tabs->currentWidget());
-        editor->setMarkdownMode(2);
+        editor->setPreviewMode(2);
         QTest::qWait(60);
         auto inner = editor->findChild<QSplitter *>("layout/editor.markdown");
         check(inner && inner->isVisible(), "Markdown comparison available");

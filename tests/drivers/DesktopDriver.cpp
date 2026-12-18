@@ -32,12 +32,12 @@ int main(int argc, char **argv) {
         if(smokeMode=="projecttabs"){
             auto target=std::make_shared<QTemporaryDir>();QFile secondFile(target->filePath("DESIGN.md"));if(!secondFile.open(QIODevice::WriteOnly)){return 30;}secondFile.write("# Second project\n");secondFile.close();
             QTimer::singleShot(1100,&host,[&,target]{
-                auto first=static_cast<ProjectWindow*>(host.currentProject());first->open("DESIGN.md");auto a=static_cast<Editor*>(first->tabs->currentWidget());a->setMarkdownMode(0);a->code->append("\nproject A draft\n");
+                auto first=static_cast<ProjectWindow*>(host.currentProject());first->open("DESIGN.md");auto a=static_cast<Editor*>(first->tabs->currentWidget());a->setPreviewMode(0);a->code->append("\nproject A draft\n");
                 for(auto action:shortcuts::commands(first))if(action->property("commandId")=="projectSearch")action->trigger();
                 first->projectMenu->openRequested(target->path());
                 for(auto dialog:first->findChildren<QDialog*>())if(dialog->isVisible()&&!dialog->isModal()){app.exit(37);return;}
                 QTimer::singleShot(1100,&host,[&,target,first,a]{
-                    auto second=static_cast<ProjectWindow*>(host.currentProject());second->open("DESIGN.md");auto b=static_cast<Editor*>(second->tabs->currentWidget());b->setMarkdownMode(0);b->code->append("\nproject B draft\n");
+                    auto second=static_cast<ProjectWindow*>(host.currentProject());second->open("DESIGN.md");auto b=static_cast<Editor*>(second->tabs->currentWidget());b->setPreviewMode(0);b->code->append("\nproject B draft\n");
                     host.openProject(root);
                     if(host.projectCount()!=2||host.currentProject()!=first||!a->code->isModified()||!b->code->isModified()||shortcuts::owner(a)!=first||shortcuts::owner(b)!=second){app.exit(31);return;}
                     for(auto editor:{a,b})for(auto action:editor->code->actions())if(action->property("editorCommand").isValid()&&action->parent()!=(editor==a?first:second)){app.exit(32);return;}
@@ -88,7 +88,7 @@ int main(int argc, char **argv) {
                 capture.start();gitui::commit(&w,root);capture.stop();app.exit(0);return;
             }
             if(argc>4&&QString::fromLocal8Bit(argv[4])=="projectguard"){
-                auto editor=static_cast<Editor*>(w.tabs->currentWidget());editor->setMarkdownMode(0);
+                auto editor=static_cast<Editor*>(w.tabs->currentWidget());editor->setPreviewMode(0, false);
                 QFile beforeFile(QDir(root).filePath("DESIGN.md"));if(!beforeFile.open(QIODevice::ReadOnly)){app.exit(26);return;}auto before=beforeFile.readAll();beforeFile.close();
                 auto title=w.projectTitle->text();editor->code->append("\nunsaved switch guard\n");
                 QTemporaryDir target;QMessageBox::StandardButton answer=QMessageBox::Cancel;int prompts=0;QTimer prompt;
@@ -166,7 +166,7 @@ int main(int argc, char **argv) {
             if (argc > 3 && argc <= 4) w.tabs->grab().save(QString::fromLocal8Bit(argv[3]));
             if(argc>4&&QString::fromLocal8Bit(argv[4])=="oldcode"){
                 w.open("README.md");
-                auto editor=static_cast<Editor*>(w.tabs->currentWidget());editor->setMarkdownMode(0);
+                auto editor=static_cast<Editor*>(w.tabs->currentWidget());editor->setPreviewMode(0, false);
                 QTimer::singleShot(1100,&app,[&,editor]{
                     if(!editor->hasOriginalChanges()){app.exit(6);return;}
                     editor->navigate(1);editor->toggleOriginal();

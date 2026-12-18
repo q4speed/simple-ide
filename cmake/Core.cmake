@@ -1,3 +1,8 @@
+add_library(ide_json src/core/preview/jsondocument.cpp)
+target_compile_features(ide_json PUBLIC cxx_std_20)
+target_include_directories(ide_json PUBLIC src/core/preview)
+target_link_libraries(ide_json PUBLIC Qt6::Core)
+
 add_library(ide_review src/core/review/ChangeTree.cpp)
 target_compile_features(ide_review PUBLIC cxx_std_20)
 target_include_directories(ide_review PUBLIC src/core)

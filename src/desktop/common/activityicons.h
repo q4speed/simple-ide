@@ -2,7 +2,7 @@
 #pragma once
 #include <QtWidgets>
 #include "theme.h"
-enum class Activity { Files, Search, History, Run, Settings, Previous, Next, Original, Split, ExpandAll, CollapseAll, Source, Preview, Branch, Refresh, CommitMessage, Debug, Stop, Continue, StepOver, Clear, Terminal, NewSession };
+enum class Activity { Files, Search, History, Run, Settings, Previous, Next, Original, Split, ExpandAll, CollapseAll, Source, Preview, Branch, Refresh, CommitMessage, Debug, Stop, Continue, StepOver, Clear, Terminal, Json, NewSession };
 inline QIcon activityIcon(Activity kind) {
     QPixmap pix(48, 48);
     pix.fill(Qt::transparent);
@@ -11,6 +11,17 @@ inline QIcon activityIcon(Activity kind) {
     p.scale(2, 2);
     p.setPen(QPen(QColor("#c0c6cf"), 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     switch (kind) {
+    case Activity::Json: {
+        QPainterPath braces;
+        braces.moveTo(9, 3);
+        braces.cubicTo(3, 3, 9, 12, 3, 12);
+        braces.cubicTo(9, 12, 3, 21, 9, 21);
+        p.drawPath(braces);
+        p.translate(24, 0);
+        p.scale(-1, 1);
+        p.drawPath(braces);
+        break;
+    }
     case Activity::Terminal:
         p.drawRoundedRect(QRectF(3,4,18,16),2,2);
         p.drawPolyline(QPolygonF{{7,9},{10,12},{7,15}});p.drawLine(13,15,17,15);break;

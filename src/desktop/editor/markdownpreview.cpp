@@ -205,3 +205,68 @@ void MarkdownPreview::resizeEvent(QResizeEvent *event) {
     QTextBrowser::resizeEvent(event);
     updatePageMargins();
 }
+
+namespace previews {
+MarkdownPane::MarkdownPane() {
+    auto row = new QVBoxLayout(this);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->addWidget(browser);
+    browser->openLocal = [this](QString target) { if (openLocal) openLocal(target); };
+    connect(browser->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+        if (scrolled) scrolled();
+    });
+    connect(browser->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
+            this, [this] { geometryDirty = true; });
+}
+
+void MarkdownPane::applyFont() {
+    browser->applyFont();
+    browser->formatDocument();
+    geometryDirty = true;
+}
+
+void MarkdownPane::render(const QString &path, const QString &text) {
+    browser->document()->setBaseUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath() + "/"));
+    if (text.size() > 1024 * 1024) {
+        mapping.anchors.clear();
+        blocks.clear();
+        lines = 0;
+        browser->setPlainText("文档较大，请使用编辑视图。预览支持 1 MiB 以内的文本。");
+        return;
+    }
+    const int scroll = browser->verticalScrollBar()->value();
+    browser->setMarkdown(text);
+    browser->verticalScrollBar()->setValue(scroll);
+    lines = 1 + text.count('\n');
+    blocks = markdownSourceBlocks(text, browser->document());
+    geometryDirty = true;
+}
+
+void MarkdownPane::rebuild() {
+    if (!geometryDirty) return;
+    geometryDirty = false;
+    mapping.anchors.clear();
+    mapping.anchors.append({0,0});
+    auto document = browser->document();
+    for (auto [line, position] : blocks) {
+        auto block = document->findBlock(position);
+        auto y = document->documentLayout()->blockBoundingRect(block).top();
+        // Table cells can share a source line. Keep one anchor for the row.
+        if (line <= mapping.anchors.last().x()) continue;
+        if (y < mapping.anchors.last().y()) continue;
+        mapping.anchors.append({double(line), y});
+    }
+    mapping.anchors.append({double(qMax(1,lines)), document->size().height()});
+}
+
+void MarkdownPane::scrollFromSource(double line) {
+    if (!lines) return;
+    rebuild();
+    browser->verticalScrollBar()->setValue(qRound(mapping.map(line)));
+}
+std::optional<double> MarkdownPane::sourceLine() {
+    if (!lines) return {};
+    rebuild();
+    return mapping.map(browser->verticalScrollBar()->value(), true);
+}
+} // namespace previews

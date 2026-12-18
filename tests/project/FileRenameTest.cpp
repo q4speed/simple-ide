@@ -222,7 +222,7 @@ int main(int argc, char **argv) {
               "old draft key retired after successful backup");
         rename("renamed/nested/item.py", "entry.md");
         check(configs.load().configs.first().options["target"] == "renamed/nested/entry.md", "script rename");
-        check(editor->isMarkdown() && editor->code->text().endsWith("later\n"),
+        check(editor->hasPreview() && editor->code->text().endsWith("later\n"),
               "extension rename updates presentation without resetting text");
         for (auto action : shortcuts::commands(&w))
             if (action->property("commandId") == "save")

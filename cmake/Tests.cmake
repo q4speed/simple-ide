@@ -321,6 +321,17 @@ target_link_libraries(project_layout_restore_test PRIVATE ide_project_ui Qt6::Te
 add_test(NAME project_host_layout_cold_restore COMMAND project_layout_restore_test)
 set_tests_properties(project_host_layout_cold_restore PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 40)
 
+add_executable(button_feedback_test tests/project/ButtonFeedbackTest.cpp)
+target_include_directories(button_feedback_test PRIVATE src/desktop)
+target_link_libraries(button_feedback_test PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME button_press_feedback COMMAND button_feedback_test)
+set_tests_properties(button_press_feedback PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 10)
+
+add_executable(json_preview_test tests/editor/JsonPreviewTest.cpp)
+target_link_libraries(json_preview_test PRIVATE ide_project_ui Qt6::Test)
+add_test(NAME json_preview_snapshots COMMAND json_preview_test)
+set_tests_properties(json_preview_snapshots PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+
 add_executable(markdown_preview_style_test tests/editor/MarkdownPreviewStyleTest.cpp)
 target_compile_features(markdown_preview_style_test PRIVATE cxx_std_20)
 target_link_libraries(markdown_preview_style_test PRIVATE ide_editor Qt6::Test)

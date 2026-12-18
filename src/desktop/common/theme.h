@@ -95,7 +95,6 @@ QPushButton {
     min-height:@heightpx; min-width:64px; padding:0 14px;
 }
 QPushButton:hover { background:#333c48; border-color:#566475; }
-QPushButton:pressed { background:#242e3b; }
 QPushButton:focus { border-color:@accent; }
 QPushButton[primary="true"] { background:#375d8d; border-color:#5277a6; color:#f1f5fb; }
 QPushButton[primary="true"]:hover { background:#436d9f; }
@@ -158,6 +157,13 @@ QToolButton[role="projectTitle"] { color:@text; font-weight:600; padding:3px 22p
 QToolButton[role="projectTitle"]::menu-indicator { image:url(:/ui/chevron-down.png); width:12px; height:12px; subcontrol-origin:padding; subcontrol-position:right center; right:4px; }
 QToolBar[role="activity"] { background:#1b2026; border-right:1px solid #353b43; padding:2px; }
 QToolBar[role="activity"] QToolButton { padding:7px 6px; }
+QPushButton:enabled:pressed, QToolButton:enabled:pressed {
+    margin:1px; background:#425773; color:#f5f8fc; border-color:#607ea2;
+}
+QPushButton[primary="true"]:enabled:pressed, QToolButton[role="commitPrimary"]:enabled:pressed,
+QToolButton:checked:enabled:pressed {
+    background:#264774; border-color:#7199cf;
+}
 QProgressBar { border:0; background:#2a333f; border-radius:3px; }
 QProgressBar::chunk { background:#5b85bc; border-radius:3px; }
 QDockWidget::title { background:@surface; padding:6px 10px; border-bottom:1px solid @border; }

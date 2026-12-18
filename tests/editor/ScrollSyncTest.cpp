@@ -77,7 +77,7 @@ int main(int argc, char** argv) {
         QSettings().setValue("editor/wrap",false);editor.applyFont();
         QString markdown;
         for(int i=0;i<60;++i)markdown+=QString("## Heading %1\n\nParagraph **bold %1** and [link](https://example.com).\n\n```cpp\nint value%1 = %1;\n```\n\n").arg(i);
-        editor.load("doc.md",markdown,false);editor.setMarkdownMode(2);QTest::qWait(350);
+        editor.load("doc.md",markdown,false);editor.setPreviewMode(2);QTest::qWait(350);
         auto preview=editor.findChild<QTextBrowser*>("markdownPreview");
         // Scintilla emits UPDATEUI from its paint handler on macOS. Other panes
         // must not scroll inside that notification stack (Cocoa backing store).
@@ -133,7 +133,7 @@ int main(int argc, char** argv) {
         QFile architecture(QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir().filePath("../fixtures/scroll-architecture.md"));
         check(architecture.open(QIODevice::ReadOnly),"read real ARCHITECTURE.md fixture");
         auto architectureText=QString::fromUtf8(architecture.readAll());
-        editor.load("ARCHITECTURE.md",architectureText,false);editor.setMarkdownMode(2);
+        editor.load("ARCHITECTURE.md",architectureText,false);editor.setPreviewMode(2);
         QTest::qWait(250);
         editor.setBaseline(architectureText);QTest::qWait(350);
         auto sectionLine=[&](QString heading){return architectureText.left(architectureText.indexOf("## "+heading)).count('\n');};
@@ -159,7 +159,7 @@ int main(int argc, char** argv) {
         QMainWindow window;
         auto stress=new Editor;
         window.setCentralWidget(stress);window.resize(1100,650);window.show();
-        stress->load("stress.md",markdown,false);stress->setMarkdownMode(2);QTest::qWait(250);
+        stress->load("stress.md",markdown,false);stress->setPreviewMode(2);QTest::qWait(250);
         auto stressPreview=stress->findChild<QTextBrowser*>("markdownPreview");
         for(int i=0;i<80;++i){
             stress->code->setFirstVisibleLine((i*37)%400);
@@ -167,18 +167,18 @@ int main(int argc, char** argv) {
             QTest::qWait(3);
             stressPreview->verticalScrollBar()->setValue((i*131)%qMax(1,stressPreview->verticalScrollBar()->maximum()));
             window.resize(850+(i%4)*60,550+(i%3)*30);
-            if(i%10==0){stress->setMarkdownMode(0);stress->setMarkdownMode(2);}
+            if(i%10==0){stress->setPreviewMode(0);stress->setPreviewMode(2);}
             if(i%20==0){window.hide();window.show();}
             QTest::qWait(3);
         }
         // Closing an editor must discard work queued by its last paint event.
         auto closing=new Editor;
-        closing->load("closing.md",markdown,false);closing->setMarkdownMode(2);
+        closing->load("closing.md",markdown,false);closing->setPreviewMode(2);
         closing->code->setFirstVisibleLine(80);
         closing->code->SCN_UPDATEUI(QsciScintilla::SC_UPDATE_V_SCROLL);
         delete closing;settle();
         window.close();
-        editor.load("short.md","# short",false);editor.setMarkdownMode(2);QTest::qWait(250);
+        editor.load("short.md","# short",false);editor.setPreviewMode(2);QTest::qWait(250);
         check(preview->verticalScrollBar()->value()==0,"short documents stay at top");
     } catch (const std::exception& error) { qCritical()<<error.what();return 1; }
 }

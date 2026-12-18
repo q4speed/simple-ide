@@ -26,6 +26,7 @@ inline QString description(QAction *action) {
         {"replace", "在当前文件中查找并替换文本"},
         {"goToLine", "输入行号，跳到当前文件的指定行"},
         {"quickOpen", "按文件名快速查找并打开项目文件"},
+        {"jsonViewer", "打开 JSON 查看器标签，可拖入文件、粘贴内容或打开本地文件"},
         {"toggleFiles", "显示或隐藏左侧项目文件树"},
         {"zoomIn", "增大界面和代码字号"},
         {"zoomOut", "减小界面和代码字号"},
