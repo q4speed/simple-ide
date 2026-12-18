@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "common/horizontalscroll.h"
+#include "blamegutter.h"
 #include "common/dialogui.h"
 #include "latesttask.h"
 #include "layout/layoutstate.h"
@@ -44,6 +46,7 @@ void showSelectionHistory(QWidget *parent, selectionhistory::Query query) {
     auto patch = new QPlainTextEdit;
     patch->setObjectName("selectionPatch");
     patch->setReadOnly(true);
+    HorizontalScroll::install(patch);
     patch->setFont(appearance::codeFont());
     patch->setLineWrapMode(QPlainTextEdit::NoWrap);
     new PatchColors(patch->document());
@@ -110,6 +113,15 @@ void ProjectWindow::attachEditorGit(Editor *editor) {
                 });
                 return item;
             };
+            auto &doc = docs[editor];
+            if (!doc.blame) {
+                doc.blame = new BlameGutter(code);
+                doc.blame->refresh(ws->root, doc.path);
+            }
+            doc.blame->action->setEnabled(doc.blame->action->isChecked() ||
+                (!snapshot.gitHead.isEmpty() && !snapshot.untracked.contains(doc.path) &&
+                 !snapshot.gitAdded.contains(doc.path) && !snapshot.isIgnored(doc.path)));
+            git->addAction(doc.blame->action);
             action("Show Diff", "对比 HEAD 与当前编辑内容，包含尚未保存的修改。", [this, code](QString path) {
                 openRevisionDiff(path, snapshot.gitHead, {}, code->text());
             });

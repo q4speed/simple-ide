@@ -60,7 +60,6 @@ JsonTab::JsonTab() {
     input->setPlaceholderText("粘贴 JSON、拖入文件，或点击「打开」");
     input->setFrameShape(QFrame::NoFrame);
     input->document()->setDocumentMargin(12);
-    input->setLineWrapMode(QPlainTextEdit::NoWrap);
     input->setAcceptDrops(false);
     pages->addWidget(input);
     formatted = new JsonText;
@@ -69,7 +68,6 @@ JsonTab::JsonTab() {
     formatted->setAcceptDrops(false);
     formatted->setFrameShape(QFrame::NoFrame);
     formatted->document()->setDocumentMargin(12);
-    formatted->setLineWrapMode(QPlainTextEdit::NoWrap);
     pages->addWidget(formatted);
     preview = new JsonPreview(bar, row);
     pages->addWidget(preview);

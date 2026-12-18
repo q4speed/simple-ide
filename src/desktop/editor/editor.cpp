@@ -1,3 +1,4 @@
+#include "common/horizontalscroll.h"
 #include "changeoverview.h"
 #include "layout/layoutstate.h"
 #include "editor.h"
@@ -137,7 +138,6 @@ Editor::Editor() {
     originalView=new QsciScintilla(reviewPopup);originalView->setObjectName("originalContent");
     originalView->setUtf8(true);originalView->setReadOnly(true);originalView->setFrameShape(QFrame::NoFrame);
     originalView->setMarginWidth(0,0);originalView->setMarginWidth(1,0);originalView->setMarginWidth(2,0);
-    originalView->setScrollWidth(1);originalView->setScrollWidthTracking(true);
     popupLayout->addWidget(originalView);
     reviewPopup->hide();
     auto split = new QSplitter;
@@ -153,6 +153,13 @@ Editor::Editor() {
     leftCode->hide();
     auto view = new SourceView;
     code = view;
+    for (auto pane : {code, leftCode, originalView}) {
+        pane->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        pane->SendScintilla(QsciScintilla::SCI_SETHSCROLLBAR, 1);
+        pane->setScrollWidth(1);
+        pane->setScrollWidthTracking(true);
+        HorizontalScroll::install(pane);
+    }
     code->setFrameShape(QFrame::NoFrame);
     auto currentPane = new QWidget;
     auto currentLayout = new QHBoxLayout(currentPane);
@@ -395,6 +402,7 @@ void Editor::applyFont() {
 void Editor::refreshLanguages() { highlight(languagePath);configureOriginalStyles();paintHunks();runGutter->setFile(runEntry?languagePath:QString{}); }
 void Editor::load(const QString &path, const QString &text, bool ro,bool allowPreview) {
     clearBaseline();
+    code->setScrollWidth(1);
     code->setText(text);
     code->setModified(false);
     code->setReadOnly(ro);
@@ -456,6 +464,7 @@ void Editor::loadRevisionDiff(const QString &path, const QString &before, const 
 void Editor::setBaseline(QString text) {
     changeOverview->setChanges({}, code->lines());
     baseline = std::move(text);
+    leftCode->setScrollWidth(1);
     leftCode->setText(*baseline);
     leftCode->SendScintilla(QsciScintilla::SCI_COLOURISE,0,-1);
     ++revision;
@@ -554,6 +563,7 @@ void Editor::showOriginal(int index){
     const auto& h=hunks[index];bool deleted=h.count==0;
     reviewTitle->setText(QString("%1 · 修改前 %2–%3 行").arg(deleted?"删除":"修改").arg(h.oldLine+1).arg(h.oldLine+h.old.size()));
     configureOriginalStyles();
+    originalView->setScrollWidth(1);
     originalView->setText(h.old.join('\n'));
     auto styles=originalStyles(h);
     originalView->SendScintilla(QsciScintilla::SCI_STARTSTYLING,0);

@@ -2,6 +2,7 @@
 #include "git/changedfilesview.h"
 #include "../support/Modal.h"
 #include "selectionhistory.h"
+#include "blame.h"
 #include "editor/editortabs.h"
 #include "commitmodel.h"
 #include "git/gitlogpanel.h"
@@ -210,6 +211,26 @@ int main(int argc, char **argv) {
             }
             check(false, "editor Git command missing");
         };
+        auto attribution = gitblame::read(root.path(), targetPath, code->text());
+        check(attribution.lines.size() == 6 && attribution.lines[0].oid.isEmpty() &&
+              attribution.lines[1].oid == second && attribution.lines[2].oid == initial &&
+              attribution.lines[5].summary == "second commit" && attribution.lines[3].author == "Fixture" &&
+              !attribution.lines[4].date.isEmpty(), "line attribution with local insertion and repeated commits");
+        auto label = [code](int line) {
+            QByteArray bytes(512, 0);
+            code->SendScintilla(QsciScintilla::SCI_MARGINGETTEXT, (unsigned long)line, bytes.data());
+            return QString::fromUtf8(bytes.constData());
+        };
+        invoke("Git Blame");
+        check(await([&] { return code->marginWidth(4) && label(0).contains("未提交") &&
+                                label(1).contains(second.left(8)) && label(2).contains("Fixture"); }),
+              "annotations visible at matching rows");
+        code->insertAt("more\n", 0, 0);
+        check(await([&] { return label(1).contains("未提交") && label(2).contains(second.left(8)); }),
+              "blame refreshed on edit");
+        invoke("Git Blame");
+        check(!code->marginWidth(4) && label(1).isEmpty(), "blame disabled");
+        code->undo();
         invoke("Show History for Selection…", false);
         code->setSelection(4, 0, 5, 0);
         bool selectionOk = false;

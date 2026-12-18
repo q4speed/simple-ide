@@ -63,8 +63,20 @@ int main(int argc, char **argv) {
         console.start(first, plan);
         check(await([&] { return button("sessionStop")->isEnabled(); }), "run stop enabled");
         auto firstPage = tabs->currentWidget();
+        auto level = firstPage->findChild<QComboBox *>("sessionLevel");
+        check(level && level->count() == 3 && button("sessionFold")->isCheckable() &&
+              button("sessionFilter")->isCheckable() && button("sessionPauseScroll")->isCheckable(),
+              "session log controls");
         check(button("sessionStop")->text().isEmpty() && !button("sessionStop")->toolTip().isEmpty(),
               "icon and tooltip");
+        auto keyword = firstPage->findChild<QLineEdit *>("sessionSearch");
+        auto noMatches = firstPage->findChild<QLabel *>("sessionNoMatches");
+        keyword->setText("no-match-keyword");
+        button("sessionFilter")->click();
+        check(noMatches && !noMatches->isHidden(), "empty filter status");
+        keyword->clear();
+        check(noMatches->isHidden(), "clear filter recovers rows");
+        button("sessionFilter")->click();
         launches::Config second = first;
         second.id = first.id;
         second.name = "Second process";

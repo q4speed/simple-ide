@@ -4,6 +4,8 @@
 #include <QProcess>
 #include <QtWidgets>
 
+class LogView;
+
 class Console : public QWidget {
   public:
     explicit Console(QWidget *parent = nullptr);
@@ -33,6 +35,7 @@ class Console : public QWidget {
     void toggleBreakpoint(const QString &path, int line);
     QList<int> breakpointLines(const QString &path) const { return breakpoints.value(path); }
     void stopAll();
+    std::function<void(QString)> openJson;
     std::function<void(QString, int)> openLocation;
     std::function<void(QString path, QString parent, QString oid)> openRevisionDiff;
 
@@ -59,6 +62,6 @@ class Console : public QWidget {
     bool clearSession(QWidget *page);
     void cancelRestart(QWidget *page);
     void stopProcess(QProcess *);
-    void addSessionControls(QWidget *, QVBoxLayout *, QPlainTextEdit *, QProcess *);
+    void addSessionControls(QWidget *, QVBoxLayout *, LogView *, QProcess *);
     void refreshSessionControls(QWidget *);
 };

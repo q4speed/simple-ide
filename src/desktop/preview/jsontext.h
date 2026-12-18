@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include "common/horizontalscroll.h"
 #include <QtWidgets>
 
 namespace previews {
 class JsonText final : public QPlainTextEdit {
   public:
+    JsonText() {
+        setLineWrapMode(QPlainTextEdit::NoWrap);
+        HorizontalScroll::install(this);
+    }
     std::function<void()> pasted;
     QMimeData *createMimeDataFromSelection() const override {
         auto data = new QMimeData;

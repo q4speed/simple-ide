@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "common/horizontalscroll.h"
 #include "jsoncomparison.h"
 #include "jsonfile.h"
 #include "latesttask.h"
@@ -78,6 +79,8 @@ JsonComparison::JsonComparison() {
     auto model = new Comparison(table);
     table->setModel(model);
     table->setRootIsDecorated(false);
+    table->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    HorizontalScroll::install(table);
     table->setUniformRowHeights(true);
     table->setProperty("role", "panelMain");
     layoutstate::header(table->header(), "preview.json.compare", {}, 2);

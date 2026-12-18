@@ -26,6 +26,7 @@ target_include_directories(ide_changelists PUBLIC src/core/changelists)
 target_link_libraries(ide_changelists PUBLIC Qt6::Core)
 
 add_library(ide_git_core
+  src/core/git/blame.cpp
   src/core/git/graphmodel.cpp
   src/core/git/historyactions.cpp
   src/core/git/gitprocess.cpp

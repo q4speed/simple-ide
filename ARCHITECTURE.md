@@ -160,6 +160,10 @@ Changelist 元数据由 src/core/changelists（ide_changelists，仅 Qt Core）�
 
 LocalChangesPanel 与 CommitDialog 复用同一 Store。前者后台读取状态，复用 ChangedFilesView / filehierarchy 的可选平面分组模式；后者在既有快照准备和版本核对之前按分类过滤候选文件，沿用 commitmodel 的临时 index 与部分暂存保护。readState 返回规范 repositoryRoot，避免打开仓库子目录时产生不同分类记录；Git 对未跟踪嵌套仓库的尾部斜杠规范化为路径节点。未变化的成员集合不重写设置，隐藏的 Local Changes 不做额外 Git 查询，切回时刷新。
 
+逐行标注由 ide_git_core 解析 git blame --porcelain 输出。BlameGutter 通过 LatestTask 查询当前编辑器文本，编辑或 HEAD 变化时使旧结果失效。标注使用 Scintilla 第 4 号边栏，运行入口继续使用第 3 号边栏。
+
+Run 和 Debug 共用 LogView，过滤与折叠以 QTextBlock 可见性实现。追加时从发生变化的块开始更新匹配计数，日志截断后重算。复制和 JSON 快照只取选区中可见的行。
+
 Git 工具标签的装配、固定关闭策略和项目级标签偏好集中在 src/desktop/console/console_git.cpp。Console 只在 Git 视图首次打开时创建两个固定页面，用稳定 gitPage ID 保存选择；页面创建阶段禁止覆盖已存偏好，非 Git 页面切换不改写 Git 偏好。固定页面的关闭按钮移除，关闭请求也检查页面角色，其他会话复用原有清理流程。
 
 ChangedFilesView 的分类拖放通过显式 GroupMove 回调启用，其他 Git 文件列表保持只读。模型使用私有 MIME 和当前实例 token，只携带受限的真实相对路径，不提供文件 URL；只允许 Move 到分类节点，过滤无效、过期与同类无变化的拖放。界面调用既有 Store::move 后，在后台树重建完成时恢复多选并展开目标，不调用文件系统移动或 Git add。

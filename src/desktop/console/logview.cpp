@@ -10,6 +10,7 @@
 #include <QMouseEvent>
 #include <QScrollBar>
 #include <QSyntaxHighlighter>
+#include <QTextBlock>
 namespace {
 struct Link {
     int start, length;
@@ -59,6 +60,122 @@ LogView::LogView(QWidget *parent) : QPlainTextEdit(parent) {
     new LinkHighlighter(document());
     linkActivated = [](const QUrl &url) { QDesktopServices::openUrl(url); };
 }
+void LogView::setPaused(bool state) {
+    paused = state;
+    if (!paused) verticalScrollBar()->setValue(verticalScrollBar()->maximum());
+}
+
+void LogView::appendDebug(const QString &text) {
+    const int scroll = verticalScrollBar()->value();
+    const bool follow = !paused && scroll >= verticalScrollBar()->maximum() - 2;
+    const int previous = blockCount();
+    appendPlainText(text);
+    refreshLines(maximumBlockCount() && blockCount() >= maximumBlockCount() ? 0 : previous - 1);
+    verticalScrollBar()->setValue(follow ? verticalScrollBar()->maximum() : scroll);
+}
+
+void LogView::setFilter(int level, QString text, bool collapse) {
+    severity = level;
+    keyword = std::move(text);
+    fold = collapse;
+    refreshLines();
+}
+
+void LogView::refreshLines(int from) {
+    const bool filtering = severity || !keyword.isEmpty();
+    if (!filtering && !fold && totals.isEmpty()) return;
+    static const QRegularExpression error(
+        R"(\b(?:err(?:or)?|fatal|panic|critical|traceback)\b|\b\w*Exception\b|\b[a-z]+Error\b|错误|异常)",
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression warning(R"(\bwarn(?:ing)?\b|警告)", QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression frame(
+        R"(^\s*(?:at\s+\S+|File "[^"]+", line \d+|\.{3} \d+ more|#\d+\s+0x[0-9a-fA-F]+))");
+    // Keep prefix counts so a streaming update only scans changed blocks.
+    if (from > totals.size()) from = 0;
+    totals.resize(from);
+    Totals count = from ? totals.last() : Totals{};
+    auto first = document()->findBlockByNumber(from);
+    for (auto block = first; block.isValid(); block = block.next()) {
+        const QString line = block.text();
+        const bool match = (!severity || (severity == 1 ? error : warning).match(line).hasMatch()) &&
+                           line.contains(keyword, Qt::CaseInsensitive);
+        const bool collapsed = fold && match && keyword.isEmpty() && frame.match(line).hasMatch();
+        const bool input = !isReadOnly() && block == document()->lastBlock();
+        const bool visible = input || (match && !collapsed);
+        if (collapsed && !input) ++count.frames;
+        if (match && !collapsed && !line.isEmpty()) ++count.matches;
+        if (filtering || fold) totals.append(count);
+        if (block.isVisible() == visible) continue;
+        block.setVisible(visible);
+        block.setLineCount(visible ? 1 : 0);
+    }
+    if (filterStatus) filterStatus(count.frames, filtering && !count.matches);
+    if (first.isValid())
+        document()->markContentsDirty(first.position(), document()->characterCount() - first.position());
+    viewport()->update();
+}
+
+void LogView::findVisible(const QString &text, bool backwards) {
+    if (text.isEmpty()) return;
+    auto flags = backwards ? QTextDocument::FindBackward : QTextDocument::FindFlags{};
+    auto cursor = textCursor();
+    for (int pass = 0; pass < 2; ++pass) {
+        while (!(cursor = document()->find(text, cursor, flags)).isNull()) {
+            if (cursor.block().isVisible()) {
+                setTextCursor(cursor);
+                return;
+            }
+            cursor.movePosition(backwards ? QTextCursor::StartOfBlock : QTextCursor::EndOfBlock);
+        }
+        cursor = QTextCursor(document());
+        if (backwards) cursor.movePosition(QTextCursor::End);
+    }
+}
+
+QString LogView::visibleSelection() const {
+    const auto cursor = textCursor();
+    if (totals.isEmpty()) return cursor.selectedText().replace(QChar::ParagraphSeparator, '\n');
+    const int start = cursor.selectionStart(), end = cursor.selectionEnd();
+    QString result;
+    for (auto block = document()->findBlock(start); block.isValid() && block.position() < end; block = block.next()) {
+        if (!block.isVisible()) continue;
+        const int left = qMax(start - block.position(), 0);
+        result += block.text().mid(left, end - block.position() - left);
+        if (block.position() + block.length() <= end) result += '\n';
+    }
+    return result;
+}
+
+QMimeData *LogView::createMimeDataFromSelection() const {
+    auto data = new QMimeData;
+    data->setText(visibleSelection());
+    return data;
+}
+
+void LogView::contextMenuEvent(QContextMenuEvent *event) {
+    showLogMenu(createStandardContextMenu(event->pos()), event);
+}
+
+void LogView::showLogMenu(QMenu *menu, QContextMenuEvent *event) {
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    if (openJson) {
+        // Freeze the output before more process data can move the cursor or trim the log.
+        auto cursor = textCursor();
+        const bool selected = cursor.hasSelection();
+        if (!selected && event->reason() == QContextMenuEvent::Mouse)
+            cursor = cursorForPosition(event->pos());
+        const auto text = selected ? visibleSelection() :
+                          cursor.block().isVisible() ? cursor.block().text() : QString{};
+        menu->addSeparator();
+        auto action = menu->addAction(selected ? "在 JSON 查看器中打开选中内容" : "在 JSON 查看器中打开当前行",
+                                      this, [open = openJson, text] { open(text); });
+        action->setObjectName("openLogJson");
+        action->setToolTip("将输出复制到独立 JSON 标签页，保留原始日志");
+        action->setEnabled(!text.trimmed().isEmpty());
+    }
+    menu->popup(event->globalPos());
+}
+
 QUrl LogView::urlAt(QPoint point) const {
     const auto cursor = cursorForPosition(point);
     const auto position = cursor.positionInBlock();
@@ -126,14 +243,16 @@ void ProcessLogView::appendOutput(const QString &text) {
     const bool editing = old.selectionStart() >= inputStart;
     const int position = old.position() - inputStart, anchor = old.anchor() - inputStart;
     const int scroll = verticalScrollBar()->value();
-    const bool tail = scroll >= verticalScrollBar()->maximum() - 2;
+    const bool tail = !paused && scroll >= verticalScrollBar()->maximum() - 2;
     QTextCursor pending(document());
     pending.setPosition(inputStart);
     pending.movePosition(QTextCursor::End, QTextCursor::KeepAnchor);
     const auto draft = pending.selectedText().replace(QChar::ParagraphSeparator, '\n');
+    const int firstChanged = pending.blockNumber();
     pending.removeSelectedText();
     pending.insertText(text);
     constexpr int limit = 2 * 1024 * 1024;
+    const bool trimmed = document()->characterCount() > limit || document()->blockCount() > 6000;
     if (document()->characterCount() > limit) {
         QTextCursor trim(document());
         trim.setPosition(0);
@@ -158,16 +277,19 @@ void ProcessLogView::appendOutput(const QString &text) {
         setTextCursor(restored);
     } else
         setTextCursor(old);
+    refreshLines(trimmed ? 0 : firstChanged);
     verticalScrollBar()->setValue(tail ? verticalScrollBar()->maximum() : scroll);
 }
 void ProcessLogView::finishInput() {
     accepting = false;
     setReadOnly(true);
+    refreshLines();
     setToolTip({});
 }
 void ProcessLogView::clearOutput() {
     clear();
     inputStart = 0;
+    refreshLines();
 }
 void ProcessLogView::keyPressEvent(QKeyEvent *event) {
     if (!accepting) {
@@ -202,6 +324,7 @@ void ProcessLogView::keyPressEvent(QKeyEvent *event) {
         cursor.insertText("\n");
         setTextCursor(cursor);
         inputStart = cursor.position();
+        refreshLines(qMax(0, cursor.blockNumber() - 1));
         if (inputSubmitted)
             inputSubmitted(input);
         return;
@@ -245,11 +368,11 @@ void ProcessLogView::insertFromMimeData(const QMimeData *source) {
     setTextCursor(cursor);
 }
 void ProcessLogView::contextMenuEvent(QContextMenuEvent *event) {
-    QMenu menu(this);
-    auto copyAction = menu.addAction("Copy", this, &QPlainTextEdit::copy);
+    auto menu = new QMenu(this);
+    auto copyAction = menu->addAction("Copy", this, &QPlainTextEdit::copy);
     copyAction->setEnabled(textCursor().hasSelection());
-    auto pasteAction = menu.addAction("Paste", this, &QPlainTextEdit::paste);
+    auto pasteAction = menu->addAction("Paste", this, &QPlainTextEdit::paste);
     pasteAction->setEnabled(accepting);
-    menu.addAction("Select All", this, &QPlainTextEdit::selectAll);
-    menu.exec(event->globalPos());
+    menu->addAction("Select All", this, &QPlainTextEdit::selectAll);
+    showLogMenu(menu, event);
 }

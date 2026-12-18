@@ -99,11 +99,8 @@ QProcess *Console::launchOnPage(const QString &root, const QString &title, const
     auto flush = [log, buffer, decoder] {
         if (buffer->isEmpty())
             return;
-        bool tail = log->verticalScrollBar()->value() >= log->verticalScrollBar()->maximum() - 2;
         log->appendOutput(QString((*decoder)(*buffer)));
         buffer->clear();
-        if (tail)
-            log->verticalScrollBar()->setValue(log->verticalScrollBar()->maximum());
     };
     auto timer = new QTimer(page);
     timer->setInterval(75);
@@ -176,9 +173,9 @@ QProcess *Console::startDebug(const launches::Config &config, const launches::Pl
         d->evaluate(input->text());
         input->clear();
     });
-    d->output = [log](QString text) { log->appendPlainText(text.trimmed()); };
+    d->output = [log](QString text) { log->appendDebug(text.trimmed()); };
     d->ended = [log, input] {
-        log->appendPlainText("[调试结束]");
+        log->appendDebug("[调试结束]");
         input->setEnabled(false);
     };
     d->location = openLocation;
@@ -454,7 +451,8 @@ void Console::restartConfiguration(const QString &id) {
     restartCurrent();
 }
 
-void Console::addSessionControls(QWidget *page, QVBoxLayout *layout, QPlainTextEdit *log, QProcess *process) {
+void Console::addSessionControls(QWidget *page, QVBoxLayout *layout, LogView *log, QProcess *process) {
+    log->openJson = openJson;
     auto bar = new QFrame(page);
     bar->setObjectName("sessionToolbar");
     auto row = new QHBoxLayout(bar);
@@ -489,8 +487,10 @@ void Console::addSessionControls(QWidget *page, QVBoxLayout *layout, QPlainTextE
     button("sessionClear", "Clear · 清空此会话日志", Activity::Clear, [log] {
         if (auto processLog = dynamic_cast<ProcessLogView *>(log))
             processLog->clearOutput();
-        else
+        else {
             log->clear();
+            log->refreshLines();
+        }
     });
     row->addStretch();
     auto search = new QLineEdit(bar);
@@ -501,15 +501,44 @@ void Console::addSessionControls(QWidget *page, QVBoxLayout *layout, QPlainTextE
     search->setMaximumWidth(300);
     search->setMinimumWidth(140);
     row->addWidget(search);
+    auto toggle = [&](QString name, QString text, QString tip) {
+        auto b = new QToolButton(bar);
+        b->setObjectName(name);
+        b->setText(text);
+        b->setToolTip(tip);
+        b->setCheckable(true);
+        b->setAutoRaise(true);
+        row->insertWidget(row->count() - 1, b);
+        return b;
+    };
+    auto pause = toggle("sessionPauseScroll", "暂停滚动", "固定阅读位置，继续接收输出。再次点击跟随最新日志");
+    connect(pause, &QToolButton::toggled, log, &LogView::setPaused);
+    auto fold = toggle("sessionFold", "折叠堆栈", "隐藏调用栈帧，保留异常信息。按关键词过滤时显示命中的栈帧");
+    auto empty = new QLabel("无匹配", bar);
+    empty->setObjectName("sessionNoMatches");
+    empty->setProperty("role", "muted");
+    empty->hide();
+    row->insertWidget(row->count() - 2, empty);
+    log->filterStatus = [fold, empty](int n, bool noMatches) {
+        empty->setVisible(noMatches);
+        fold->setText(n ? QString("展开堆栈 (%1)").arg(n) : QString("折叠堆栈"));
+    };
+    auto level = new QComboBox(bar);
+    level->setObjectName("sessionLevel");
+    level->addItems({"全部", "错误", "警告"});
+    level->setToolTip("按日志级别过滤");
+    row->insertWidget(row->count() - 1, level);
+    auto filter = toggle("sessionFilter", "过滤", "只显示包含搜索词的行，可与日志级别组合使用");
+    auto update = [=] {
+        search->setPlaceholderText(filter->isChecked() ? "过滤输出" : "搜索输出");
+        log->setFilter(level->currentIndex(), filter->isChecked() ? search->text() : QString{}, fold->isChecked());
+    };
+    connect(level, &QComboBox::currentIndexChanged, log, update);
+    connect(fold, &QToolButton::toggled, log, update);
+    connect(filter, &QToolButton::toggled, log, update);
+    connect(search, &QLineEdit::textChanged, log, [=] { if (filter->isChecked()) update(); });
     connect(search, &QLineEdit::returnPressed, log, [log, search] {
-        if (search->text().isEmpty())
-            return;
-        const bool previous = QApplication::keyboardModifiers() & Qt::ShiftModifier;
-        auto flags = previous ? QTextDocument::FindBackward : QTextDocument::FindFlags{};
-        if (!log->find(search->text(), flags)) {
-            log->moveCursor(previous ? QTextCursor::End : QTextCursor::Start);
-            log->find(search->text(), flags);
-        }
+        log->findVisible(search->text(), QApplication::keyboardModifiers() & Qt::ShiftModifier);
     });
     layout->insertWidget(0, bar);
     // A parent process can exit before its supervised child group is reaped.

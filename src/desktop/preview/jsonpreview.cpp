@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "common/horizontalscroll.h"
 #include "jsonpreview.h"
 #include "common/appearance.h"
 
@@ -18,10 +19,9 @@ QString display(const Node &node) {
     if (node.kind == Kind::Object) return QString("{ %1 }").arg(node.children.size());
     if (node.kind == Kind::Array) return QString("[ %1 ]").arg(node.children.size());
     if (node.kind == Kind::String) {
-        auto text = node.value.left(2048);
+        auto text = node.value;
         if (text.isEmpty()) return "\"\"";
         text.replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t");
-        if (node.value.size() > 2048) text += "…";
         return node.value.front().isSpace() || node.value.back().isSpace() ? '"' + text + '"' : text;
     }
     return node.value;
@@ -187,7 +187,7 @@ class InlineValue final : public QStyledItemDelegate {
         if (value.isEmpty()) return {};
         int pos = value.front().isSpace() || value.back().isSpace() ? 1 : 0;
         Selection result;
-        for (int i = 0; i < qMin(value.size(), 2048) && pos < selection.end; ++i) {
+        for (int i = 0; i < value.size() && pos < selection.end; ++i) {
             const auto ch = value[i];
             pos += ch == '\n' || ch == '\t' || ch == '\r' ? 2 : 1;
             if (pos <= selection.begin) ++result.begin;
@@ -236,8 +236,13 @@ class InlineValue final : public QStyledItemDelegate {
         }
         editor->setGeometry(rect);
     }
-    QSize sizeHint(const QStyleOptionViewItem &opt, const QModelIndex &index) const override {
-        return {QStyledItemDelegate::sizeHint(opt, index).width(), QFontMetrics(tree->font()).height() + 3};
+    QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &index) const override {
+        const QFontMetrics metrics(tree->font(), tree);
+        if (static_cast<const JsonTree *>(index.model())->closing(index))
+            return {metrics.horizontalAdvance('}') + 12, metrics.height() + 3};
+        const int offset = valueOffset(index, tree->header()->maximumSectionSize(), metrics);
+        return {offset + metrics.horizontalAdvance(index.data(Qt::UserRole).toString()) + 16,
+                metrics.height() + 3};
     }
     void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
         auto opt = option;
@@ -332,6 +337,11 @@ JsonPreview::JsonPreview(QToolBar *bar, QHBoxLayout *row) {
     tree->setFrameShape(QFrame::NoFrame);
     tree->setContextMenuPolicy(Qt::CustomContextMenu);
     tree->setHeaderHidden(true);
+    tree->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    HorizontalScroll::install(tree);
+    tree->header()->setStretchLastSection(false);
+    tree->header()->setResizeContentsPrecision(-1);
+    tree->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     auto delegate = new InlineValue(tree);
     tree->setItemDelegate(delegate);
     tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -526,6 +536,8 @@ void JsonPreview::applyEdit(const QModelIndex &index, bool rename, const QString
 
 bool JsonPreview::eventFilter(QObject *obj, QEvent *event) {
     if (obj != tree->viewport()) return false;
+    if (event->type() == QEvent::Resize)
+        tree->header()->setMinimumSectionSize(tree->viewport()->width());
     auto delegate = static_cast<InlineValue *>(tree->itemDelegate());
     if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
         auto mouse = static_cast<QMouseEvent *>(event);

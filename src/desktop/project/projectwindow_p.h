@@ -28,12 +28,14 @@
 
 inline QString readText(const QByteArray &data) { return QString::fromUtf8(data).replace("\r\n", "\n"); }
 
+class BlameGutter;
 struct Document {
     QString path;
     QByteArray disk;
     bool existed = true, deleted = false, bom = false, crlf = false, compareGit = false,
          encodingSupported = true;
     quint64 revision = 0, baselineRequest = 0, reloadRequest = 0;
+    BlameGutter *blame = nullptr;
 };
 
 class ProjectWindow : public QMainWindow {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "common/horizontalscroll.h"
 #include "imagepreview.h"
 #include "layout/layoutstate.h"
 #include "common/theme.h"
@@ -82,6 +83,7 @@ ImagePreview::ImagePreview(QImage image, QString title, QWidget *parent) : QMain
     dimensions->setContentsMargins(8, 0, 12, 0);
     toolbar->addWidget(dimensions);
     auto canvas = new ImageCanvas(this);
+    HorizontalScroll::install(canvas);
     view = canvas;
     view->setObjectName("imageCanvas");
     view->setFrameShape(QFrame::NoFrame);

@@ -40,6 +40,38 @@ int main(int argc, char** argv) {
             check(QTest::qWaitForWindowExposed(&editor),"native editor window must be exposed before interaction");
         }
         settle();
+        {
+            Editor wide;
+            wide.resize(800, 400);
+            wide.show();
+            const QString line = QString(700, 'W') + "END";
+            wide.loadRevisionDiff("long.cpp", line, line + "2", "before / after");
+            settle();
+            auto before = wide.findChild<QsciScintilla *>("originalDocument");
+            for (auto pane : {wide.code, before}) {
+                auto bar = pane->horizontalScrollBar();
+                // Scintilla measures during paint and publishes the range on a later UI turn.
+                check(QTest::qWaitFor([&] { return bar->maximum() > 3000; }), "horizontal range follows long source lines");
+                auto wheel = [pane](QPoint pixels, QPoint angles, Qt::KeyboardModifiers mods) {
+                    QWheelEvent event(QPointF(40, 40), QPointF(40, 40), pixels, angles, Qt::NoButton,
+                                      mods, Qt::ScrollUpdate, false);
+                    QApplication::sendEvent(pane->viewport(), &event);
+                };
+                wheel({-62, 1}, {}, Qt::NoModifier);
+                settle();
+                check(pane->SendScintilla(QsciScintilla::SCI_GETXOFFSET) == 62, "pixel trackpad pan");
+                wheel({}, {0, -120}, Qt::ShiftModifier);
+                settle();
+                check(pane->SendScintilla(QsciScintilla::SCI_GETXOFFSET) > 62, "shift wheel pan");
+                bar->setValue(bar->maximum());
+                settle();
+                auto end = pane->SendScintilla(QsciScintilla::SCI_POINTXFROMPOSITION, 0UL, pane->length());
+                check(end <= pane->viewport()->width() && end > 0, "line end reachable");
+                wheel({80, 0}, {}, Qt::NoModifier);
+                check(bar->value() == bar->maximum() - 80, "pan back from the end");
+                bar->setValue(0);
+            }
+        }
         QStringList original;
         for(int i=0;i<250;++i)original << QString("original line %1").arg(i);
         auto current=original;for(int i=0;i<40;++i)current.insert(10,QString("inserted %1").arg(i));

@@ -426,6 +426,32 @@ int main(int argc, char **argv) {
         global->trigger();
         check(main.tabs->currentWidget()->findChild<QPlainTextEdit *>("jsonInput")->toPlainText().isEmpty(),
               "reopen without stale text");
+        auto widePage = main.tabs->currentWidget();
+        auto wideTree = widePage->findChild<QTreeView *>("jsonTree");
+        auto wideMode = widePage->findChild<QAction *>("jsonTextMode");
+        const auto longValue = QString(2400, 'M') + "END";
+        QApplication::clipboard()->setText("{\"key\":\"" + longValue + "\"}");
+        QTest::keySequence(widePage->findChild<QPlainTextEdit *>("jsonInput"), QKeySequence::Paste);
+        check(QTest::qWaitFor([&] { return wideTree->isVisible() &&
+            wideTree->horizontalScrollBar()->maximum() > 10000; }), "tree includes full value in width");
+        auto key = wideTree->model()->index(0, 0, wideTree->model()->index(0, 0));
+        check(key.data(Qt::UserRole) == longValue, "long JSON value not truncated");
+        auto pan = [](QAbstractScrollArea *area) {
+            QWheelEvent event(QPointF(40, 40), QPointF(40, 40), QPoint(-80, 0), {}, Qt::NoButton,
+                              Qt::NoModifier, Qt::ScrollUpdate, false);
+            QApplication::sendEvent(area->viewport(), &event);
+            check(area->horizontalScrollBar()->value() == 80, "viewer trackpad horizontal pan");
+        };
+        pan(wideTree);
+        auto horizontal = wideTree->horizontalScrollBar();
+        horizontal->setValue(horizontal->maximum());
+        check(wideTree->visualRect(key).left() < -10000, "tree moves content to the left");
+        wideTree->collapseAll();
+        check(QTest::qWaitFor([&] { return horizontal->maximum() == 0; }), "collapsed tree resets range");
+        wideTree->expandAll();
+        check(QTest::qWaitFor([&] { return horizontal->maximum() > 10000; }), "expanded tree restores range");
+        wideMode->trigger();
+        pan(widePage->findChild<QPlainTextEdit *>("jsonFormatted"));
     } catch (const std::exception &e) {
         qCritical() << e.what();
         return 1;

@@ -89,6 +89,7 @@ add_library(ide_project_ui
   src/desktop/run/runconfigurationdialog.cpp
   src/desktop/project/projectwindow_construction.cpp
   src/desktop/project/projectwindow_documents.cpp
+  src/desktop/project/blamegutter.cpp
   src/desktop/project/projectwindow_editorgit.cpp
   src/desktop/project/projectfiletree.cpp
   src/desktop/project/projectwindow_workspace.cpp

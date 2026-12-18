@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "common/horizontalscroll.h"
 #include "markdownpreview.h"
 #include "markdownstyle.h"
 namespace {
@@ -49,6 +50,7 @@ void formatTables(QTextFrame *frame) {
 }
 } // namespace
 MarkdownPreview::MarkdownPreview(QWidget *parent) : QTextBrowser(parent) {
+    HorizontalScroll::install(this);
     setObjectName("markdownPreview");
     setFrameShape(QFrame::NoFrame);
     setReadOnly(true);

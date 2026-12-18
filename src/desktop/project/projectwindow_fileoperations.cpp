@@ -2,6 +2,7 @@
 #include "common/dialogui.h"
 #include "changelists.h"
 #include "projectwindow_p.h"
+#include "blamegutter.h"
 
 void ProjectWindow::deleteProjectFile(const QString &path) {
     if (!ws || path.isEmpty() || nodeDirectory(path))
@@ -201,6 +202,10 @@ void ProjectWindow::renameOpenDocuments(const QString &path, const QString &dest
         const auto oldPath = it->path;
         console->clearFileHistory(oldPath);
         it->path = documents::renamedPath(oldPath, path, destination);
+        if (it->blame) {
+            it->blame->action->setChecked(false);
+            it->blame->refresh(ws->root, it->path);
+        }
         ++it->reloadRequest;
         ++it->baselineRequest;
         editor->clearBaseline();

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "blamegutter.h"
 #include "common/dialogui.h"
 #include "projectwindow_p.h"
 
@@ -228,6 +229,8 @@ void ProjectWindow::scan(bool urgent) {
                 message(snapshot.error, systemmessages::State::Error);
             for (auto e : docs.keys()) {
                 auto &d = docs[e];
+                if (d.blame && oldGitHead != snapshot.gitHead)
+                    d.blame->refresh(ws->root, d.path);
                 if (previousRevisions.value(d.path) == snapshot.revisions.value(d.path) &&
                     oldHead == snapshot.head && (!d.compareGit || oldGitHead == snapshot.gitHead))
                     continue;
