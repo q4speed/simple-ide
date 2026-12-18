@@ -97,7 +97,7 @@ JsonTab::JsonTab() {
         input->setTextCursor(cursor);
         if (debounce.isActive()) {
             debounce.stop();
-            preview->render({}, input->toPlainText());
+            preview->render(input->toPlainText());
         }
     };
     preview->installEventFilter(this);
@@ -128,14 +128,16 @@ JsonTab::JsonTab() {
     connect(input, &QPlainTextEdit::textChanged, this, [this] {
         cancelRead();
         notice->hide();
-        preview->invalidate();
         debounce.stop();
         if (input->document()->isEmpty()) {
             preview->resetDocument();
             showInput();
-        } else debounce.start();
+        } else {
+            preview->invalidate();
+            debounce.start();
+        }
     });
-    connect(&debounce, &QTimer::timeout, this, [this] { preview->render({}, input->toPlainText()); });
+    connect(&debounce, &QTimer::timeout, this, [this] { preview->render(input->toPlainText()); });
     edit->pasted = [this] { preview->resetDocument(); showTree(); };
     preview->reveal = [this](int line, int column) {
         auto block = input->document()->findBlockByNumber(line);
@@ -182,7 +184,7 @@ void JsonTab::showTree() {
     if (input->document()->isEmpty()) return showInput();
     if (debounce.isActive()) {
         debounce.stop();
-        preview->render({}, input->toPlainText());
+        preview->render(input->toPlainText());
     }
     preview->showTools(true);
     treeMode->setChecked(true);

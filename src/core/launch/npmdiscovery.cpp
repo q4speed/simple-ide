@@ -25,25 +25,18 @@ struct Reader {
         valid = false;
         return false;
     }
-    QString string() {
-        space();
-        int start = offset;
+    void skipString() {
         if (!take('"'))
-            return {};
+            return;
         while (offset < text.size()) {
             auto c = text[offset++];
             if (c == '\\') {
                 ++offset;
                 continue;
             }
-            if (c == '"') {
-                auto array =
-                    QJsonDocument::fromJson(("[" + text.mid(start, offset - start) + "]").toUtf8()).array();
-                return array.first().toString();
-            }
+            if (c == '"') return;
         }
         valid = false;
-        return {};
     }
     void value(int depth, bool root = false, bool scripts = false) {
         if (!valid || depth > 64 || (cancel && cancel->load())) {
@@ -67,8 +60,10 @@ struct Reader {
             while (valid && offset < text.size()) {
                 space();
                 int start = offset, keyLine = line;
-                auto key = string();
+                skipString();
                 int end = offset;
+                const auto key = QJsonDocument::fromJson(("[" + text.mid(start, end - start) + "]").toUtf8())
+                                     .array().first().toString();
                 if (keys.contains(key)) {
                     valid = false;
                     break;
@@ -78,8 +73,7 @@ struct Reader {
                     break;
                 space();
                 if (scripts && text[offset] == '"') {
-                    auto body = string();
-                    Q_UNUSED(body);
+                    skipString();
                     if (result.entries.size() >= 2000) {
                         valid = false;
                         break;
@@ -121,7 +115,7 @@ struct Reader {
                     break;
             }
         } else if (c == '"')
-            string();
+            skipString();
         else
             while (offset < text.size() && !QString(",]} \t\r\n").contains(text[offset]))
                 ++offset;

@@ -11,7 +11,7 @@ void put(QString file, QByteArray bytes) {
 }
 QJsonObject readInput() {
     QFile in;
-    in.open(stdin, QIODevice::ReadOnly);
+    check(in.open(stdin, QIODevice::ReadOnly), "open provider input");
     return QJsonDocument::fromJson(in.readAll()).object();
 }
 void output(QJsonObject value) {
@@ -62,6 +62,10 @@ int main(int argc, char **argv) {
         check(
             launches::npmEntries("package.json", "{\"scripts\":{\"x\":\"a\",\"x\":\"b\"}}").entries.isEmpty(),
             "duplicate keys are not ambiguous launch points");
+        const auto escaped = launches::npmEntries("package.json",
+            R"json({"scripts":{"de\u0076":"echo \"ok\"","build":"echo \\\\"}})json");
+        check(escaped.entries.size() == 2 && escaped.entries.first().name == "dev" &&
+              escaped.entries.last().name == "build", "decode keys and skip escaped script bodies");
         check(launches::npmEntries("other.json", source).entries.isEmpty(),
               "no recognition by content alone");
         launches::Registry registry;

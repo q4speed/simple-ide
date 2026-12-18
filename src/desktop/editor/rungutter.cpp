@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "extensionstate.h"
 #include "rungutter.h"
-#include "common/appearance.h"
 #include "latesttask.h"
 #include <QtWidgets>
 namespace {
@@ -32,7 +31,7 @@ struct RunGutter::Impl {
         launches::Registry previous;
     };
     struct Output {
-        launches::Discovery result;
+        QList<launches::Entry> entries;
         quint64 revision;
         launches::Registry registry;
         QStringList directories;
@@ -61,20 +60,17 @@ struct RunGutter::Impl {
             launches::Registry candidate(input.directories);
             auto registry = candidate.errors().isEmpty() ? candidate : input.previous;
             auto result = registry.discover(input.file, input.text, token);
-            if (!candidate.errors().isEmpty())
-                result.error = candidate.errors().join("\n");
-            return Output{std::move(result), input.revision, std::move(registry), input.directories};
+            return Output{std::move(result.entries), input.revision, std::move(registry), input.directories};
         });
         task->completed = [this](Output out) {
             if (out.revision != revision)
                 return;
             registry = out.registry;
             loadedDirectories = out.directories;
-            entries = out.result.entries;
+            entries = std::move(out.entries);
             code->markerDeleteAll(marker);
             code->setMarginWidth(margin, entries.isEmpty() ? 0 : 20);
             code->setProperty("runEntryCount", entries.size());
-            code->setProperty("runEntryDiagnostic", out.result.error);
             for (const auto &entry : entries)
                 code->markerAdd(entry.line, marker);
         };

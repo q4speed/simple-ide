@@ -6,10 +6,6 @@
 #include "logview.h"
 #include "processsupervisor.h"
 #include "common/systemmessages.h"
-#ifdef Q_OS_UNIX
-#include <signal.h>
-#include <unistd.h>
-#endif
 
 Console::Console(QWidget *parent) : QWidget(parent) {
     setProperty("role", "toolPanel");
@@ -275,7 +271,7 @@ void Console::startSession(const launches::Config &config, const launches::Plan 
     runPages[process] = page;
     plans[page] = {config, plan};
     refreshSessionControls(page);
-    connect(process, &QProcess::errorOccurred, page, [this, config, plan, process](auto error) {
+    connect(process, &QProcess::errorOccurred, page, [config, plan, process](auto error) {
         if (error == QProcess::Crashed && process->property("userStopped").toBool())
             return;
         systemmessages::center().publish("Run", config.name, systemmessages::State::Error,
@@ -432,11 +428,7 @@ void Console::stopConfiguration(const QString &id) {
 }
 void Console::restartConfiguration(const QString &id) {
     auto current = tabs->currentWidget();
-    if (plans.contains(current) && plans.value(current).first.id == id) {
-        restartCurrent();
-        return;
-    }
-    if (id.isEmpty()) {
+    if (id.isEmpty() || (plans.contains(current) && plans.value(current).first.id == id)) {
         restartCurrent();
         return;
     }

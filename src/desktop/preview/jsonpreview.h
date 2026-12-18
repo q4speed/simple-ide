@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
-#include "textpreview.h"
 #include "previewtools.h"
 #include "jsondocument.h"
 #include "latesttask.h"
@@ -8,7 +7,7 @@
 
 namespace previews {
 class JsonTree;
-class JsonPreview final : public TextPreview {
+class JsonPreview final : public QWidget {
     LatestTask<QString, jsonview::Document> *task;
     JsonTree *model;
     QTreeView *tree = new QTreeView;
@@ -36,9 +35,10 @@ class JsonPreview final : public TextPreview {
     void showTools(bool visible);
     void focusTree();
     void resetDocument();
-    void render(const QString &, const QString &text) override;
-    void invalidate() override;
-    void applyFont() override;
-    bool focusSearch() override;
+    std::function<void(int, int)> reveal;
+    void render(const QString &text);
+    void invalidate();
+    void applyFont();
+    void focusSearch();
 };
 } // namespace previews

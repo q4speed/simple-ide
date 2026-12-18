@@ -5,7 +5,6 @@
 namespace previews {
 // Keep search reachable even when secondary actions move into the overflow menu.
 class PreviewTools final : public QWidget {
-    QToolBar *actions;
     QLabel *count = new QLabel;
     QAction *previous;
     QAction *next;
@@ -42,7 +41,7 @@ class PreviewTools final : public QWidget {
     QToolButton *caseSensitive, *wholeWord;
     std::function<void(int)> select;
 
-    PreviewTools(QTreeView *view, QToolBar *bar) : actions(bar), tree(view) {
+    PreviewTools(QTreeView *view, QToolBar *actions) : tree(view) {
         auto row = new QHBoxLayout(this);
         row->setContentsMargins(0, 0, 0, 0);
         row->setSpacing(4);
@@ -83,21 +82,13 @@ class PreviewTools final : public QWidget {
         previous->setToolTip("上一个匹配 (Shift+Enter)");
         next->setToolTip("下一个匹配 (Enter)");
         query->installEventFilter(this);
-        add("展开", "全部展开", [this] {
-            tree->expandAll();
-        });
-        add("收起", "收起到第一层", [this] {
+        actions->addAction("展开", tree, &QTreeView::expandAll)->setToolTip("全部展开");
+        actions->addAction("收起", this, [this] {
             tree->collapseAll();
             tree->expandToDepth(0);
-        });
+        })->setToolTip("收起到第一层");
         connect(query, &QLineEdit::returnPressed, this, [this] { step(1); });
         setMatches({});
-    }
-    QAction *add(const QString &text, const QString &hint, std::function<void()> callback = {}) {
-        auto action = actions->addAction(text);
-        action->setToolTip(hint);
-        if (callback) connect(action, &QAction::triggered, this, std::move(callback));
-        return action;
     }
     void setMatches(QVector<int> ids) {
         matches = std::move(ids);

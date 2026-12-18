@@ -23,12 +23,10 @@ class Host final : public QWidget {
     void setMode(int value, bool remember = true);
     void changed();
     void applyFont();
-    bool focusSearch();
     void syncFromSource(double line);
     std::optional<double> sourceLine();
     std::function<QString()> read;
     std::function<void(QString)> openLocal;
-    std::function<void(int, int)> reveal;
     std::function<void(bool)> requestSync;
 };
 } // namespace previews

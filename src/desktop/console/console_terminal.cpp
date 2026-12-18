@@ -80,7 +80,6 @@ void Console::newTerminal(const QString &root, const QString &program) {
     }
     auto page = new QWidget;
     page->setProperty("terminalRoot", root);
-    page->setProperty("terminalShell", shell.program);
     auto layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
     auto view = new TerminalView;

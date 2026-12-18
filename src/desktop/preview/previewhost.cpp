@@ -54,7 +54,6 @@ void Host::bind(const QString &file) {
         viewer = provider->create();
         viewer->openLocal = [this](QString target) { if (openLocal) openLocal(target); };
         viewer->scrolled = [this] { if (requestSync) requestSync(false); };
-        viewer->reveal = [this](int line, int column) { if (reveal) reveal(line, column); };
         split = new QSplitter;
         split->setChildrenCollapsible(false);
         split->addWidget(source);
@@ -64,7 +63,6 @@ void Host::bind(const QString &file) {
     }
     if (viewer) {
         dirty = true;
-        viewer->invalidate();
         setMode(QSettings().value("editor/" + id + "Mode", 2).toInt(), false);
     }
 }
@@ -82,7 +80,6 @@ void Host::setMode(int value, bool remember) {
 void Host::changed() {
     if (!viewer) return;
     dirty = true;
-    viewer->invalidate();
     if (mode) timer.start();
 }
 
@@ -96,11 +93,6 @@ void Host::refresh() {
 
 void Host::applyFont() {
     if (viewer) viewer->applyFont();
-}
-bool Host::focusSearch() {
-    auto focus = QApplication::focusWidget();
-    if (!viewer || !mode || (mode == 2 && (!focus || !viewer->isAncestorOf(focus)))) return false;
-    return viewer->focusSearch();
 }
 void Host::syncFromSource(double line) {
     if (mode == 2 && viewer && !dirty) viewer->scrollFromSource(line);

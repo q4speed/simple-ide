@@ -11,7 +11,7 @@
 #include "common/systemmessages.h"
 namespace {
 bool confirm(QWidget *parent, const QString &title, const QString &message, const QStringList &parents,
-             int &mainline, QString *name = nullptr) {
+             int *mainline, QString *name = nullptr) {
     QDialog dialog(parent);
     dialog.setObjectName("gitLogActionConfirm");
     dialog.setWindowTitle(title);
@@ -42,7 +42,7 @@ bool confirm(QWidget *parent, const QString &title, const QString &message, cons
         return false;
     if (name)
         *name = nameInput->text().trimmed();
-    mainline = choice ? choice->currentIndex() + 1 : 0;
+    if (choice && mainline) *mainline = choice->currentIndex() + 1;
     return true;
 }
 void execute(QWidget *parent, QString root, QString oid, historyactions::Action action,
@@ -84,7 +84,7 @@ void execute(QWidget *parent, QString root, QString oid, historyactions::Action 
             : "确认中止当前 Revert 吗？\n本次 Revert 和冲突处理中的改动将被放弃。";
     int mainline = 0;
     if (!confirm(parent, title, text, action == historyactions::Action::Revert ? plan.parents : QStringList{},
-                 mainline))
+                 &mainline))
         return;
     auto [result, ran] = gitui::transaction(parent, root, title, [plan, mainline](const auto &run) {
         return historyactions::execute(plan, mainline, run);
@@ -138,9 +138,8 @@ QMenu *gitlogui::contextMenu(QWidget *parent, const QString &root, const gitlog:
     branch->setObjectName("gitLogNewBranch");
     QObject::connect(branch, &QAction::triggered, menu, [=] {
         QString name;
-        int unused = 0;
         if (!confirm(parent, "New Branch", "确认基于提交 " + commit.oid.left(12) + " 创建并切换分支吗？", {},
-                     unused, &name))
+                     nullptr, &name))
             return;
         if (name.isEmpty() || name.startsWith('-') ||
             gitui::query(root, {"check-ref-format", "--branch", name}).code) {

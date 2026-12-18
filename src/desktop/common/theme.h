@@ -61,7 +61,6 @@ QLabel[role="dialogQuestion"] { font-weight:600; padding:0; }
 QLabel[role="dialogEffect"] { color:@muted; padding:0; }
 QLabel[role="heading"] { font-weight:600; padding-bottom:8px; }
 QLabel[role="muted"] { color:@muted; }
-QLabel[role="project"] { font-weight:600; padding:0 10px 4px 10px; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QKeySequenceEdit {
     background:@canvas; color:@text; border:1px solid @border;
     border-radius:@radiuspx; min-height:@heightpx; padding:0 9px;

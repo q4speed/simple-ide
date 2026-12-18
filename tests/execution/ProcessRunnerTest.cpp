@@ -12,7 +12,7 @@ int main(int argc, char **argv) {
         auto mode = QString(argv[1]);
         if (mode == "flood") {
             QFile out;
-            out.open(stdout, QIODevice::WriteOnly);
+            if (!out.open(stdout, QIODevice::WriteOnly)) return 1;
             for (int i = 0; i < 2048; ++i) {
                 out.write(QByteArray(4096, 'x'));
                 out.flush();
@@ -25,8 +25,8 @@ int main(int argc, char **argv) {
         }
         if (mode == "echo") {
             QFile in, out;
-            in.open(stdin, QIODevice::ReadOnly);
-            out.open(stdout, QIODevice::WriteOnly);
+            if (!in.open(stdin, QIODevice::ReadOnly)) return 1;
+            if (!out.open(stdout, QIODevice::WriteOnly)) return 1;
             out.write(in.readAll());
             return 0;
         }

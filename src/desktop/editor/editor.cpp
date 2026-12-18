@@ -79,12 +79,6 @@ Editor::Editor() {
     preview->requestSync = [this](bool source) {
         requestScrollSync(source ? ScrollSource::Current : ScrollSource::Preview);
     };
-    preview->reveal = [this](int line, int column) {
-        if (previewMode() == 1) setPreviewMode(2, false);
-        code->setCursorPosition(line, column);
-        code->ensureLineVisible(line);
-        code->setFocus();
-    };
     auto layout = new QVBoxLayout(preview->source);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -618,7 +612,6 @@ void Editor::toggleSideBySide() {
 }
 
 void Editor::showFind() {
-    if (preview->focusSearch()) return;
     if (previewMode() == 1) setPreviewMode(2, false);
     auto selection = code->selectedText();
     if (!selection.isEmpty() && !selection.contains('\n'))

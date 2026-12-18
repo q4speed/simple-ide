@@ -120,7 +120,7 @@ void ProjectWindow::rebuildExtensions(bool force) {
                 [command, selection](processes::Cancellation token) {
                     return plugins::invoke(command, selection, token);
                 },
-                [this, command, root](processes::Result result) {
+                [command, root](processes::Result result) {
                     auto response = plugins::response(result);
                     systemmessages::center().publish(
                         "扩展", command.title,

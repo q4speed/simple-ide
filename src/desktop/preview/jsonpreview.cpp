@@ -405,7 +405,7 @@ void JsonPreview::invalidate() {
     if (availabilityChanged) availabilityChanged(false);
     error->setEnabled(false);
 }
-void JsonPreview::render(const QString &, const QString &text) {
+void JsonPreview::render(const QString &text) {
     invalidate();
     task->submit(text);
 }
@@ -470,10 +470,9 @@ void JsonPreview::focusTree() {
     if (tree->isEnabled()) tree->setFocus();
     else setFocus();
 }
-bool JsonPreview::focusSearch() {
+void JsonPreview::focusSearch() {
     tools->query->setFocus();
     tools->query->selectAll();
-    return true;
 }
 void JsonPreview::search() {
     QVector<int> matches;

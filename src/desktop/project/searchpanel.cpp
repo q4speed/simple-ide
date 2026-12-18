@@ -49,7 +49,7 @@ SearchPanel::SearchPanel() {
     input->setClearButtonEnabled(true);
     input->setPlaceholderText("搜索");
     input->setObjectName("query");queryRow->addWidget(input,1);
-    auto toggle=[this,queryRow](const QString& text,const QString& id,const QString& hint){
+    auto toggle=[queryRow](const QString& text,const QString& id,const QString& hint){
         auto button=new QToolButton;button->setText(text);button->setObjectName(id);
         button->setCheckable(true);button->setAutoRaise(true);
         button->setFixedSize(32,30);button->setToolTip(hint);button->setAccessibleName(hint);
