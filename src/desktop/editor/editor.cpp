@@ -8,20 +8,7 @@
 #include "editorcommands.h"
 #include "syntaxlexer.h"
 #include "languageregistry.h"
-#include <Qsci/qscilexercmake.h>
-#include <Qsci/qscilexerbash.h>
 #include <Qsci/qscilexercpp.h>
-#include <Qsci/qscilexercss.h>
-#include <Qsci/qscilexercustom.h>
-#include <Qsci/qscilexerhtml.h>
-#include <Qsci/qscilexerjava.h>
-#include <Qsci/qscilexerjavascript.h>
-#include <Qsci/qscilexerjson.h>
-#include <Qsci/qscilexermarkdown.h>
-#include <Qsci/qscilexerpython.h>
-#include <Qsci/qscilexersql.h>
-#include <Qsci/qscilexerxml.h>
-#include <Qsci/qscilexeryaml.h>
 #include <Qsci/qscistyle.h>
 #include <QtConcurrent>
 
@@ -307,35 +294,8 @@ void Editor::configureSyntax(QsciScintilla* target,const QString& path,bool orig
             {auto grammar=definition.grammar;
             if(!grammar->error.isEmpty()){if(syntaxDiagnostic)syntaxDiagnostic(grammar->error);return;}
             auto lexer=new SyntaxLexer(grammar,target);lexer->applied=[this,original](QString diagnostic){if(diagnostic!=property("syntaxDiagnostic").toString()){setProperty("syntaxDiagnostic",diagnostic);if(syntaxDiagnostic&&!diagnostic.isEmpty())syntaxDiagnostic(diagnostic);}if(original&&reviewPopup->isVisible()&&popupHunk>=0&&popupHunk<hunks.size()){auto styles=originalStyles(hunks[popupHunk]);originalView->SendScintilla(QsciScintilla::SCI_STARTSTYLING,0);originalView->SendScintilla(QsciScintilla::SCI_SETSTYLINGEX,styles.size(),styles.constData());}};lex=lexer;}
-    if (!lex) {
-        auto ext=definition.lexer;
-        if (ext=="cpp")
-            lex = new QsciLexerCPP(target);
-        else if (ext == "py" || ext == "python")
-            lex = new QsciLexerPython(target);
-        else if (ext == "java")
-            lex = new QsciLexerJava(target);
-        else if (QStringList{"js", "ts", "tsx", "jsx", "mjs", "javascript"}.contains(ext))
-            lex = new QsciLexerJavaScript(target);
-        else if (QStringList{"sh", "bash", "zsh"}.contains(ext))
-            lex = new QsciLexerBash(target);
-        else if (ext == "sql")
-            lex = new QsciLexerSQL(target);
-        else if (ext == "html" || ext == "htm")
-            lex = new QsciLexerHTML(target);
-        else if (ext == "css")
-            lex = new QsciLexerCSS(target);
-        else if (ext == "json")
-            lex = new QsciLexerJSON(target);
-        else if (ext == "yaml" || ext == "yml")
-            lex = new QsciLexerYAML(target);
-        else if (ext == "xml" || ext == "svg")
-            lex = new QsciLexerXML(target);
-        else if (ext == "cmake")
-            lex = new QsciLexerCMake(target);
-        else if (ext == "md" || ext == "markdown")
-            lex = new QsciLexerMarkdown(target);
-    }
+    if (!lex)
+        lex = editorpresentation::builtinLexer(definition.lexer, target);
     const auto paper = editorpresentation::paper(original);
     auto font = appearance::codeFont();
     if (lex) {

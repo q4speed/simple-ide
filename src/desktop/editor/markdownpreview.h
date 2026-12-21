@@ -5,11 +5,22 @@
 #include <QtWidgets>
 #include <functional>
 class MarkdownPreview final : public QTextBrowser {
+    struct CodeRange {
+        QTextBlock first, last;
+        QString text() const;
+    };
+    QVector<CodeRange> codeRanges;
+    QSet<int> fenceStarts;
+    void indexFences(const QString &source);
+    QVector<QToolButton *> copyButtons;
+    QToolButton *copyButton(int index);
+    void highlightCode();
     bool sizing = false;
     void updatePageMargins();
 
   protected:
     QVariant loadResource(int, const QUrl &) override;
+    void paintEvent(QPaintEvent *) override;
     void resizeEvent(QResizeEvent *) override;
 
   public:

@@ -342,7 +342,7 @@ set_tests_properties(svg_preview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscre
 
 add_executable(markdown_preview_style_test tests/editor/MarkdownPreviewStyleTest.cpp)
 target_compile_features(markdown_preview_style_test PRIVATE cxx_std_20)
-target_link_libraries(markdown_preview_style_test PRIVATE ide_editor Qt6::Test)
+target_link_libraries(markdown_preview_style_test PRIVATE ide_editor ide_workbench Qt6::Test)
 add_test(NAME markdown_reading_typography COMMAND markdown_preview_style_test)
 set_tests_properties(markdown_reading_typography PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
 

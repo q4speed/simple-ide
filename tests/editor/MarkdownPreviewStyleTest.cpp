@@ -85,11 +85,11 @@ int main(int argc, char **argv) {
         editor.resize(600, 900);
         QTest::qWait(80);
         check(preview->horizontalScrollBar()->maximum() == 0, "narrow preview wraps table contents");
-        editor.resize(1600, 1000);
+        editor.resize(2120, 1000);
         QTest::qWait(80);
         auto root = doc->rootFrame()->frameFormat();
-        check(preview->viewport()->width() - root.leftMargin() - root.rightMargin() <= 1441,
-              "wide previews have a bounded reading measure");
+        check(root.leftMargin() == markdownstyle::sidePadding && root.rightMargin() == root.leftMargin(),
+              "wide preview uses the full viewport with small side margins");
         QSettings().setValue("appearance/fontPoints", 18);
         appearance::applyUiFont();
         editor.applyFont();
@@ -97,6 +97,86 @@ int main(int argc, char **argv) {
         check(at(doc, "inline_code").fontPointSize() == 20, "preview sizing follows existing font setting");
         check(preview->toPlainText() == plain && editor.code->text() == source && !editor.code->isModified(),
               "resize and font changes preserve content");
+        editor.resize(600, 900);
+        auto bar = preview->horizontalScrollBar();
+        auto scroll = [&](QPoint pixels, QPoint angle, Qt::KeyboardModifiers modifiers) {
+            QWheelEvent wheel({}, {}, pixels, angle, Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(preview->viewport(), &wheel);
+        };
+        editor.load("long.md", "~~~cpp\n" + QString("token ").repeated(100) + "\n~~~\n", false);
+        QTest::qWait(80);
+        check(doc->rootFrame()->frameFormat().leftMargin() == markdownstyle::narrowSidePadding,
+              "compact margin in narrow preview");
+        check(bar->maximum() > 100, "wide code block preserves long lines");
+        scroll({-40, 0}, {}, Qt::NoModifier);
+        check(bar->value() == 40, "horizontal trackpad scroll");
+        scroll({}, {0, -120}, Qt::ShiftModifier);
+        check(bar->value() > 40, "shift wheel scroll");
+        QString row = "|" + QString(" Column |").repeated(32) + "\n";
+        editor.load("wide.md", row + "|" + QString(" --- |").repeated(32) + "\n" + row, false);
+        QTest::qWait(80);
+        check(bar->maximum() > 0, "wide table scrolls horizontally");
+        editor.load("body.md", QString("word ").repeated(100), false);
+        QTest::qWait(80);
+        check(bar->maximum() == 0, "regular text still wraps after overflowing content");
+        const QString json = "{\n  \"languageServer\": {\n    \"languageId\": \"中文😀\",\n    \"arguments\": [\"--stdio\"],\n    \"enabled\": true\n  }\n}";
+        editor.load("code.md", "## Example\n\n~~~json\n" + json + "\n~~~\n\nAfter\n\n~~~cpp\nint answer = 42;\n~~~", false);
+        QTest::qWait(100);
+        auto snapshot = preview->viewport()->grab();
+        auto image = snapshot.toImage();
+        const auto y = doc->documentLayout()->blockBoundingRect(find(doc, "{")).bottom();
+        check(image.pixelColor(qRound(25 * snapshot.devicePixelRatio()), qRound(y * snapshot.devicePixelRatio())) ==
+                  QColor(theme::markdown::codeBackground), "code background spans line gaps");
+        check(at(doc, "languageServer").foreground().color() == QColor("#6aab73"), "JSON keys highlighted");
+        check(at(doc, "--stdio").foreground().color() == QColor("#6aab73"), "Unicode offsets preserve strings");
+        auto copy = preview->findChild<QToolButton *>("copyMarkdownCode");
+        check(copy && copy->isVisible(), "copy button visible");
+        copy->click();
+        check(QApplication::clipboard()->text() == json, "copy just the original code");
+        editor.load("adjacent.md", "~~~json\n{\n\n}\n~~~\n\n~~~cpp\nint val = 5;\n~~~\n\n~~~cpp\nint v = 6;\n~~~", false);
+        QTest::qWait(100);
+        auto buttons = preview->findChildren<QToolButton *>("copyMarkdownCode");
+        check(buttons.size() == 3, "adjacent fences have individual controls");
+        buttons[0]->click();
+        check(QApplication::clipboard()->text() == "{\n\n}", "blank lines stay in the code block");
+        buttons[2]->click();
+        check(QApplication::clipboard()->text() == "int v = 6;", "adjacent code blocks copy separately");
+        QSettings().setValue("appearance/fontPoints", 12);
+        appearance::applyUiFont();
+        editor.applyFont();
+        editor.resize(550, 570);
+        editor.load("languages.md", R"md(## CSS
+
+```css
+.card {
+  padding: 12px 16px;
+  color: #e0e5ec;
+  background: rgba(46, 49, 54, 0.95);
+  border-radius: 6px;
+}
+```
+
+## YAML
+
+```yaml
+server:
+  name: "本地开发"
+  port: 8080
+  enabled: true
+  tags: [preview, desktop]
+```)md", false);
+        QTest::qWait(100);
+        auto color = [&](const QString &token) { return at(doc, token).foreground().color(); };
+        check(at(doc, "padding").fontFixedPitch(), "CSS uses monospace");
+        check(color("card") == QColor("#d5b778") && color("rgba") == QColor("#d5b778"),
+              "CSS class and function");
+        check(color("12") == QColor("#2aacb8") && color("px") == QColor("#6aab73") &&
+                  color("#e0e5ec") == QColor("#56a8f5") && color("0.95") == QColor("#2aacb8"),
+              "CSS numbers, units, hex colors and decimals");
+        check(color("server") == QColor("#cf8e6d") && color("name") == QColor("#cf8e6d") &&
+                  color("本地开发") == QColor("#6aab73"), "YAML keys and quoted strings");
+        check(color("true") == QColor(theme::markdown::text) && color("8080") == QColor(theme::markdown::text),
+              "YAML plain scalars");
         if (argc > 1) {
             QSettings().setValue("appearance/fontPoints", 15);
             appearance::applyUiFont();

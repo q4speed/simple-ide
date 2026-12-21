@@ -20,6 +20,7 @@ add_library(ide_editor
   src/desktop/preview/previewhost.cpp
   src/desktop/preview/svgpreview.cpp
   src/desktop/editor/markdownpreview.cpp
+  src/desktop/editor/markdowncode.cpp
   src/desktop/editor/syntaxlexer.cpp
   src/desktop/editor/rungutter.cpp)
 target_compile_features(ide_editor PUBLIC cxx_std_20)

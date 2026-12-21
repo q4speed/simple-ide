@@ -96,12 +96,14 @@ void MarkdownPreview::applyFont() { document()->setDefaultFont(markdownstyle::bo
 void MarkdownPreview::setMarkdown(const QString &source) {
     applyFont();
     QTextBrowser::setMarkdown(source);
+    indexFences(source);
     formatDocument();
     updatePageMargins();
 }
 void MarkdownPreview::setPlainText(const QString &text) {
     applyFont();
     QTextBrowser::setPlainText(text);
+    fenceStarts.clear();
     formatDocument();
     updatePageMargins();
 }
@@ -110,6 +112,7 @@ void MarkdownPreview::formatDocument() {
     auto body = markdownstyle::bodyFont(), mono = markdownstyle::codeFont();
     qreal em = QFontMetricsF(body).height();
     qreal pixelSize = QFontInfo(body).pixelSize();
+    codeRanges.clear();
     bool previousCode = false;
     QTextCursor edit(doc);
     edit.beginEditBlock();
@@ -141,14 +144,22 @@ void MarkdownPreview::formatDocument() {
                                                 : 135,
                                  QTextBlockFormat::ProportionalHeight);
         } else if (code) {
-            format.setNonBreakableLines(false);
+            bool newRange = !previousCode || fenceStarts.contains(block.position()) ||
+                block.previous().blockFormat().stringProperty(QTextFormat::BlockCodeLanguage) !=
+                    format.stringProperty(QTextFormat::BlockCodeLanguage);
+            if (newRange)
+                codeRanges.append({block, block});
+            else
+                codeRanges.last().last = block;
+            format.setNonBreakableLines(true);
             format.setLineHeight(pixelSize * markdownstyle::codeHeight / 100, QTextBlockFormat::FixedHeight);
             format.setLeftMargin(markdownstyle::codeInset);
             format.setRightMargin(markdownstyle::codeInset);
-            format.setTopMargin(!previousCode ? markdownstyle::codeInset : 0);
+            format.setTopMargin(newRange ? markdownstyle::codeTop + 8 +
+                                              (previousCode ? markdownstyle::codeInset : 0) : 0);
             format.setBottomMargin(
-                !block.next().isValid() || !codeBlock(block.next()) ? markdownstyle::codeInset : 0);
-            format.setBackground(QColor(theme::gutter));
+                !block.next().isValid() || !codeBlock(block.next()) ? markdownstyle::codeInset + 8 : 0);
+            format.clearBackground();
         } else if (block.textList())
             format.setBottomMargin(em * .25);
         if (quote) {
@@ -162,6 +173,10 @@ void MarkdownPreview::formatDocument() {
             auto font = (code || inlineCode) ? mono : body;
             style.clearProperty(QTextFormat::FontSizeAdjustment);
             style.setFontFamilies(font.families());
+            if (code) {
+                style.setFontFixedPitch(true);
+                style.setFontStyleHint(QFont::Monospace);
+            }
             style.setFontPointSize(font.pointSizeF() *
                                    (heading ? markdownstyle::headings[qBound(1, heading, 6) - 1]
                                     : code  ? .95
@@ -183,6 +198,7 @@ void MarkdownPreview::formatDocument() {
         }
         previousCode = code;
     }
+    highlightCode();
     formatTables(doc->rootFrame());
     edit.endEditBlock();
 }
@@ -190,16 +206,17 @@ void MarkdownPreview::updatePageMargins() {
     if (sizing)
         return;
     QScopedValueRollback<bool> guard(sizing, true);
-    qreal padding = viewport()->width() < markdownstyle::narrowWidth ? markdownstyle::narrowPadding
-                                                                     : markdownstyle::pagePadding;
-    qreal margin = padding + qMax(0.0, (viewport()->width() - 2 * padding - markdownstyle::maximumWidth) / 2);
+    const bool narrow = viewport()->width() < markdownstyle::narrowWidth;
+    const auto padding = narrow ? markdownstyle::narrowPadding : markdownstyle::pagePadding;
+    const auto margin = narrow ? markdownstyle::narrowSidePadding : markdownstyle::sidePadding;
     auto frame = document()->rootFrame();
     auto format = frame->frameFormat();
-    if (qAbs(format.leftMargin() - margin) < .1 && qAbs(format.topMargin() - padding) < .1)
+    const auto top = codeBlock(document()->begin()) ? padding + markdownstyle::codeTop : padding;
+    if (qAbs(format.leftMargin() - margin) < .1 && qAbs(format.topMargin() - top) < .1)
         return;
     format.setLeftMargin(margin);
     format.setRightMargin(margin);
-    format.setTopMargin(padding);
+    format.setTopMargin(top);
     format.setBottomMargin(padding);
     frame->setFrameFormat(format);
 }

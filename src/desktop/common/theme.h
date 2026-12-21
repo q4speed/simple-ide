@@ -14,6 +14,7 @@ inline constexpr auto text = "#e0e5ec";
 inline constexpr auto muted = "#939eab";
 inline constexpr auto accent = "#7199cf";
 namespace markdown {
+inline constexpr auto codeBackground = "#2e3136";
 inline constexpr auto text = "#c3c7cf";
 inline constexpr auto heading = "#cdd1d9";
 inline constexpr auto border = "#2b3037";

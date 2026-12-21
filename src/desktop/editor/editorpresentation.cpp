@@ -4,12 +4,23 @@
 #include <QEvent>
 #include <QTimer>
 #include <Qsci/qscilexer.h>
+#include <Qsci/qscilexercmake.h>
+#include <Qsci/qscilexerbash.h>
 #include <Qsci/qscilexercpp.h>
+#include <Qsci/qscilexercss.h>
+#include <Qsci/qscilexerhtml.h>
+#include <Qsci/qscilexerjava.h>
+#include <Qsci/qscilexerjavascript.h>
+#include <Qsci/qscilexerjson.h>
+#include <Qsci/qscilexermarkdown.h>
+#include <Qsci/qscilexerpython.h>
+#include <Qsci/qscilexersql.h>
+#include <Qsci/qscilexerxml.h>
+#include <Qsci/qscilexeryaml.h>
 #include <Qsci/qsciscintilla.h>
 namespace editorpresentation {
 namespace {
 constexpr auto foreground = "#bcbec4";
-constexpr auto functionColor = "#56a8f5";
 // Syntactic call accents, not symbol resolution. Only native C/C++ identifier tokens qualify.
 // Work is bounded to the visible region; strings/comments and lexer-owned styles are untouched.
 class FunctionAccents final : public QObject {
@@ -92,7 +103,7 @@ class FunctionAccents final : public QObject {
         enabled = on;
         dirty = true;
         view->indicatorDefine(QsciScintilla::TextColorIndicator, functionIndicator);
-        view->setIndicatorForegroundColor(tone(QColor(functionColor), original), functionIndicator);
+        view->setIndicatorForegroundColor(tone(QColor(syntaxColor::blue), original), functionIndicator);
         view->SendScintilla(QsciScintilla::SCI_SETINDICATORCURRENT, functionIndicator);
         view->SendScintilla(QsciScintilla::SCI_INDICATORCLEARRANGE, 0, view->length());
         if (enabled)
@@ -102,6 +113,35 @@ class FunctionAccents final : public QObject {
     }
 };
 } // namespace
+QsciLexer *builtinLexer(const QString &ext, QsciScintilla *target) {
+    if (ext == "cpp")
+        return new QsciLexerCPP(target);
+    if (ext == "py" || ext == "python")
+        return new QsciLexerPython(target);
+    if (ext == "java")
+        return new QsciLexerJava(target);
+    if (QStringList{"js", "ts", "tsx", "jsx", "mjs", "javascript"}.contains(ext))
+        return new QsciLexerJavaScript(target);
+    if (QStringList{"sh", "bash", "zsh"}.contains(ext))
+        return new QsciLexerBash(target);
+    if (ext == "sql")
+        return new QsciLexerSQL(target);
+    if (ext == "html" || ext == "htm")
+        return new QsciLexerHTML(target);
+    if (ext == "css")
+        return new QsciLexerCSS(target);
+    if (ext == "json")
+        return new QsciLexerJSON(target);
+    if (ext == "yaml" || ext == "yml")
+        return new QsciLexerYAML(target);
+    if (ext == "xml" || ext == "svg")
+        return new QsciLexerXML(target);
+    if (ext == "cmake")
+        return new QsciLexerCMake(target);
+    if (ext == "md" || ext == "markdown")
+        return new QsciLexerMarkdown(target);
+    return nullptr;
+}
 QColor paper(bool original) { return QColor(original ? "#252a30" : theme::canvas); }
 QColor tone(QColor color, bool original) {
     if (!original)
@@ -119,13 +159,13 @@ void lexer(QsciLexer *lex, bool original) {
         const auto name = lex->description(style).toLower();
         auto color =
             name.contains("comment")                            ? QColor("#7a7e85")
-            : name.contains("string") || name.contains("quote") ? QColor("#6aab73")
-            : name.contains("tag")                              ? QColor("#d5b778")
+            : name.contains("string") || name.contains("quote") ? QColor(syntaxColor::green)
+            : name.contains("tag")                              ? QColor(syntaxColor::gold)
             : name.contains("directive")                        ? QColor("#c77dbb")
             : name.contains("keyword") || (name.contains("preprocessor") || name.contains("pre-processor"))
-                ? QColor("#cf8e6d")
-            : name.contains("number")                               ? QColor("#2aacb8")
-            : name.contains("function") || name.contains("method")  ? QColor(functionColor)
+                ? QColor(syntaxColor::orange)
+            : name.contains("number")                               ? QColor(syntaxColor::cyan)
+            : name.contains("function") || name.contains("method")  ? QColor(syntaxColor::blue)
             : name.contains("decorator") || name.contains("escape") ? QColor("#b3ae60")
                                                                     : QColor(foreground);
         lex->setColor(tone(color, original), style);
