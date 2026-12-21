@@ -125,6 +125,13 @@ int main(int argc, char **argv) {
             action->trigger();
             check(console->isVisible() && selected(tabs) == "log",
                   "activity button restores last Git tab after collapse");
+            auto collapse = tabs->findChild<QToolButton *>("collapseToolPanel");
+            check(collapse && collapse->isVisible(), "Git panel has collapse control");
+            auto logPage = tabs->currentWidget();
+            collapse->click();
+            check(console->isHidden() && tabs->currentWidget() == logPage, "collapse keeps Git tab");
+            console->togglePanel->trigger();
+            check(console->isVisible() && tabs->currentWidget() == logPage, "view menu restores Git tab");
             QTest::qWait(250);
             if (argc > 1)
                 console->grab().save(QString::fromLocal8Bit(argv[1]));

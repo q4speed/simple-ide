@@ -63,6 +63,12 @@ int main(int argc, char **argv) {
         console.start(first, plan);
         check(await([&] { return button("sessionStop")->isEnabled(); }), "run stop enabled");
         auto firstPage = tabs->currentWidget();
+        auto collapse = console.findChild<QToolButton *>("collapseToolPanel");
+        check(collapse && collapse->isVisible(), "run panel has collapse control");
+        collapse->click();
+        check(console.isHidden() && console.canStop(), "collapse leaves process running");
+        console.togglePanel->trigger();
+        check(console.isVisible() && tabs->currentWidget() == firstPage, "restore running tab");
         auto level = firstPage->findChild<QComboBox *>("sessionLevel");
         check(level && level->count() == 3 && button("sessionFold")->isCheckable() &&
               button("sessionFilter")->isCheckable() && button("sessionPauseScroll")->isCheckable(),

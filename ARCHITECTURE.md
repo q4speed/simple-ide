@@ -1,6 +1,6 @@
 # Simple IDE 技术架构
 
-本文描述当前实现和开发约束。产品目标见 [DESIGN.md](DESIGN.md)，界面颜色与控件规则统一在 `theme.h`，Markdown 排版参数在 `markdownstyle.h`。第三方接口见 [命令插件](PLUGINS.md) 和 [语言包](LANGUAGE_PACKS.md)。
+本文描述当前实现和开发约束。产品目标见 [DESIGN.md](DESIGN.md)，界面颜色与控件规则统一在 `theme.h`，Markdown 排版参数在 `markdownstyle.h`。语言包接口见 [语言包](LANGUAGE_PACKS.md)。
 
 ## 目录与开发入口
 

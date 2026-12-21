@@ -483,6 +483,8 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     m->addWidget(tabs);
     v->addWidget(pane);
     console = new Console;
+    viewMenu->addAction(console->togglePanel);
+    shortcuts::bind(console->togglePanel, "toggleToolPanel", "视图");
     console->openJson = [this](QString text) { showJsonTab(std::move(text)); };
     console->beforeGitChange = [this](QString operation) { return saveGitDrafts(operation); };
     console->repositoryChanged = [this] { scan(true); };

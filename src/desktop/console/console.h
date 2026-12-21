@@ -9,6 +9,7 @@ class LogView;
 class Console : public QWidget {
   public:
     explicit Console(QWidget *parent = nullptr);
+    QAction *const togglePanel;
     QProcess *launch(const QString &root, const QString &title, const QString &program, QStringList args,
                      QProcessEnvironment environment = {});
     void start(const launches::Config &, const launches::Plan &);

@@ -9,7 +9,7 @@ void Console::installTerminalTools() {
     terminalTools = new QWidget;
     terminalTools->setObjectName("terminalTools");
     auto row = new QHBoxLayout(terminalTools);
-    row->setContentsMargins(4, 0, 4, 4);
+    row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(2);
     auto plus = new QToolButton;
     plus->setObjectName("terminalNew");
@@ -45,7 +45,6 @@ void Console::installTerminalTools() {
     });
     connect(plus, &QToolButton::clicked, this,
             [this] { newTerminal(tabs->currentWidget()->property("terminalRoot").toString()); });
-    tabs->setCornerWidget(terminalTools);
     connect(tabs, &QTabWidget::currentChanged, this, [this] { updateTerminalTools(); });
     updateTerminalTools();
 }

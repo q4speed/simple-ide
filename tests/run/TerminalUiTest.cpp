@@ -208,8 +208,12 @@ int main(int argc, char **argv) {
         check(await([&] { return terminal->screenText().contains("SIZE:48 132"); }),
               "PTY receives resized rows and columns");
 #endif
+        auto collapse = console.findChild<QToolButton *>("collapseToolPanel");
+        check(collapse && collapse->isVisible(), "terminal shows collapse control");
+        collapse->click();
+        check(console.isHidden() && console.hasRunningSessions(), "collapse preserves terminal process");
         console.terminal(root.path());
-        check(tabs->count() == 1 && tabs->currentWidget() == page, "activity reuses active terminal");
+        check(console.isVisible() && tabs->count() == 1 && tabs->currentWidget() == page, "activity reuses active terminal");
         auto plus = console.findChild<QToolButton *>("terminalNew");
         plus->click();
         check(tabs->count() == 2, "plus creates session");

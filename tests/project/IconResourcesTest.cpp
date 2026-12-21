@@ -22,7 +22,8 @@ int main(int argc, char **argv) {
             return 1;
         }
     if (!visible(projectIcon("file.vue", false))) return 2;
-    for (auto path : {":/icons/controls/chevron-up.svg", ":/icons/controls/chevron-down.svg"})
+    for (auto path : {":/icons/controls/chevron-up.svg", ":/icons/controls/chevron-down.svg",
+                      ":/icons/controls/minimize.svg"})
         if (!visible(QIcon(path))) return 3;
     return 0;
 }

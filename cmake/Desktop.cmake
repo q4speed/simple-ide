@@ -72,6 +72,7 @@ qt_add_resources(ide_workbench ui_resources PREFIX "/icons" BASE resources/icons
     resources/icons/actions/terminal.svg
     resources/icons/controls/chevron-down.svg
     resources/icons/controls/chevron-up.svg
+    resources/icons/controls/minimize.svg
     resources/icons/files/vue.svg)
 if(APPLE)
   find_library(CARBON_FRAMEWORK Carbon REQUIRED)

@@ -7,7 +7,7 @@
 #include "processsupervisor.h"
 #include "common/systemmessages.h"
 
-Console::Console(QWidget *parent) : QWidget(parent) {
+Console::Console(QWidget *parent) : QWidget(parent), togglePanel(new QAction("显示/隐藏底部工具区", this)) {
     setProperty("role", "toolPanel");
     setAttribute(Qt::WA_StyledBackground);
     auto layout = new QVBoxLayout(this);
@@ -20,7 +20,26 @@ Console::Console(QWidget *parent) : QWidget(parent) {
     tabs->tabBar()->setDrawBase(false);
     tabs->setTabsClosable(true);
     layout->addWidget(tabs);
+    togglePanel->setEnabled(false);
+    togglePanel->setToolTip("显示或收起底部工具区，保留当前标签和运行中的会话");
+    connect(togglePanel, &QAction::triggered, this, [this] { setVisible(isHidden()); });
+
+    auto corner = new QWidget;
+    auto tools = new QHBoxLayout(corner);
+    tools->setContentsMargins(4, 0, 4, 4);
+    tools->setSpacing(4);
     installTerminalTools();
+    tools->addWidget(terminalTools);
+    auto minimize = new QToolButton;
+    minimize->setObjectName("collapseToolPanel");
+    minimize->setAccessibleName("收起底部工具区");
+    minimize->setToolTip("收起底部工具区，保留标签和运行中的会话");
+    minimize->setAutoRaise(true);
+    minimize->setIcon(QIcon(":/icons/controls/minimize.svg"));
+    minimize->setIconSize(QSize(16, 16));
+    connect(minimize, &QToolButton::clicked, this, &QWidget::hide);
+    tools->addWidget(minimize);
+    tabs->setCornerWidget(corner, Qt::TopRightCorner);
     gitTitle = new QLabel("Git");
     gitTitle->setObjectName("gitViewTitle");
     gitTitle->setProperty("role", "heading");
@@ -28,6 +47,7 @@ Console::Console(QWidget *parent) : QWidget(parent) {
     tabs->setCornerWidget(gitTitle, Qt::TopLeftCorner);
     gitTitle->hide();
     connect(tabs, &QTabWidget::currentChanged, this, [this] {
+        togglePanel->setEnabled(tabs->count() > 0);
         auto page = tabs->currentWidget();
         auto kind = page ? page->property("gitPage").toString() : QString{};
         gitTitle->setVisible(!kind.isEmpty());
