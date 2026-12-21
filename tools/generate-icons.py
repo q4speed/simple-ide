@@ -7,7 +7,7 @@ import tempfile
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-ICONS = ROOT / "resources" / "icons"
+ICONS = ROOT / "resources" / "icons" / "app"
 SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256, 512, 1024)
 
 
@@ -20,7 +20,6 @@ def main():
     for size in SIZES:
         source.resize((size, size), Image.Resampling.LANCZOS).save(output / f"{size}.png")
     master = Image.open(output / "1024.png")
-    master.save(ICONS / "simple-ide.png")
     master.save(ICONS / "simple-ide.ico", format="ICO",
                 sizes=[(size, size) for size in (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)])
     iconutil = shutil.which("iconutil")

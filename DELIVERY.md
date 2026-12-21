@@ -1,6 +1,6 @@
 # Simple IDE 交付与构建
 
-当前开发版本：**0.4.13**。这是持续自用验证的桌面应用；实现边界见 [技术架构](ARCHITECTURE.md)，产品行为见 [概要设计](DESIGN.md)。最新版本号以 CMakeLists.txt 为准。
+当前开发版本：**0.4.15**。这是持续自用验证的桌面应用；实现边界见 [技术架构](ARCHITECTURE.md)，产品行为见 [概要设计](DESIGN.md)。最新版本号以 CMakeLists.txt 为准。
 
 ## 版本管理
 
@@ -28,10 +28,10 @@
 
 ## macOS 本地构建与启动
 
-需要 Xcode Command Line Tools，以及 C11/C++20 编译器、CMake、Qt 6 Widgets/Concurrent/Network、QScintilla for Qt 6、SQLite 和 Git。使用当前 Homebrew 配方：
+需要 Xcode Command Line Tools，以及 C11/C++20 编译器、CMake、Qt 6 Widgets/Concurrent/Network/Svg、QScintilla for Qt 6、SQLite 和 Git。使用当前 Homebrew 配方：
 
 ```sh
-brew install qtbase qscintilla2 cmake
+brew install qtbase qtsvg qscintilla2 cmake
 ./packaging/macos/bundle.sh
 ./tools/open-latest.sh
 ```
@@ -68,6 +68,10 @@ IDE_BENCHMARK=1 ./tools/check.sh
 当前没有 Windows 原生构建和安装验收证据，因此不能标记为已完成双平台发布。发布前须补齐 Windows 实机安装/升级/终端检查、干净 macOS 安装，以及正式签名、公证和许可证核对。GPL-3.0-only 源码、构建步骤与相应第三方许可证应与发布版本对应。
 
 ## 版本记录
+
+0.4.15 应用图标、操作图标、控件与文件图标按用途归类，界面静态图标使用 SVG。
+
+0.4.14 SVG 文件支持源码、预览和分屏，编辑时自动刷新，可调整缩放与背景。
 
 0.4.13 编辑器、差异对比和查看器支持触控板横向滚动与 Shift + 滚轮。JSON 树按完整键值计算滚动宽度。
 

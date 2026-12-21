@@ -9,7 +9,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=@CMAKE_SOURCE_DIR@/dist
 OutputBaseFilename=Simple-IDE-Windows-x64
 Compression=lzma2
-SetupIconFile=@CMAKE_SOURCE_DIR@/resources/icons/simple-ide.ico
+SetupIconFile=@CMAKE_SOURCE_DIR@/resources/icons/app/simple-ide.ico
 UninstallDisplayIcon={app}\Simple IDE.exe
 [Files]
 Source: "@CMAKE_SOURCE_DIR@/stage/*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs

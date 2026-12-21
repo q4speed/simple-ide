@@ -74,6 +74,14 @@
 - 图片和 SQLite 等二进制内容应在文本解码前分流。日志的持续追加也应使用独立数据源，避免对每条输出重新解析整个文件。当前注册表面向内置文本查看器，不向外部插件暴露 Qt 对象。
 - 接入新格式时增加识别、模式记忆、草稿不变、错误恢复、文档切换和任务销毁测试。新解析模块在 `cmake/Core.cmake` 注册，界面目标在 `cmake/Desktop.cmake` 注册，依赖约束同步更新。
 
+## 图标资源
+
+`resources/icons/app` 存放应用原图和各平台导出文件，生成方式见 [应用图标说明](resources/icons/app/README.md)。静态 SVG 按操作、控件、文件类型分别放在 `actions`、`controls`、`files`，统一在 `cmake/Desktop.cmake` 注册到 `ide_workbench`，通过 `:/icons/` 访问。文字徽标由文件类型动态生成。
+
+## SVG 预览
+
+SVG 与 Markdown 共用预览宿主。Qt Svg 使用编辑缓冲区快照绘制静态矢量图，预览限制为 4 Mi 个 UTF-16 代码单元。解析失败或引用外部图片时显示提示，源码仍可编辑。
+
 ## Markdown 预览
 
 MarkdownPreview 负责原生 Markdown 解析后的阅读排版，统一参数在 `markdownstyle.h`，颜色归入 `theme::markdown`。样式直接写入段落、字符与表格格式；只改变预览文档，不修改源代码文本、脏状态或撤销记录。样式应用完成后由 Editor 重建源文与预览的滚动锚点；窗口宽度变化只更新阅读页边距和布局，不重复解析 Markdown。

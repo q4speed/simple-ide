@@ -72,9 +72,6 @@ target_link_libraries(search_panel_test PRIVATE Qt6::Widgets Qt6::Concurrent Qt6
 add_test(NAME workspace_content_search COMMAND search_panel_test)
 set_tests_properties(workspace_content_search PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-qt_add_resources(git_ui_test ui_resources PREFIX "/ui" BASE resources/ui
-  FILES resources/ui/chevron-down.svg resources/ui/chevron-up.svg resources/ui/chevron-down.png resources/ui/chevron-up.png)
-
 add_executable(editor_tabs_test tests/editor/EditorTabsTest.cpp)
 target_compile_features(editor_tabs_test PRIVATE cxx_std_20)
 target_include_directories(editor_tabs_test PRIVATE src/desktop)
@@ -331,6 +328,17 @@ add_executable(json_preview_test tests/editor/JsonPreviewTest.cpp)
 target_link_libraries(json_preview_test PRIVATE ide_project_ui Qt6::Test)
 add_test(NAME json_preview_snapshots COMMAND json_preview_test)
 set_tests_properties(json_preview_snapshots PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+
+add_executable(icon_resources_test tests/project/IconResourcesTest.cpp)
+target_link_libraries(icon_resources_test PRIVATE ide_workbench)
+add_test(NAME icon_resources COMMAND icon_resources_test)
+set_tests_properties(icon_resources PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
+
+add_executable(svg_preview_test tests/editor/SvgPreviewTest.cpp)
+set_target_properties(svg_preview_test PROPERTIES AUTOMOC ON)
+target_link_libraries(svg_preview_test PRIVATE ide_editor Qt6::Test)
+add_test(NAME svg_preview COMMAND svg_preview_test)
+set_tests_properties(svg_preview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
 
 add_executable(markdown_preview_style_test tests/editor/MarkdownPreviewStyleTest.cpp)
 target_compile_features(markdown_preview_style_test PRIVATE cxx_std_20)

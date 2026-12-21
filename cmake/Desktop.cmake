@@ -18,12 +18,13 @@ add_library(ide_editor
   src/desktop/editor/editorpresentation.cpp
   src/desktop/editor/editor.cpp
   src/desktop/preview/previewhost.cpp
+  src/desktop/preview/svgpreview.cpp
   src/desktop/editor/markdownpreview.cpp
   src/desktop/editor/syntaxlexer.cpp
   src/desktop/editor/rungutter.cpp)
 target_compile_features(ide_editor PUBLIC cxx_std_20)
 target_include_directories(ide_editor PUBLIC src/desktop ${QSCI_INCLUDE})
-target_link_libraries(ide_editor PUBLIC ide_launch ide_tasks ide_comparison ide_languages ide_layout Qt6::Widgets Qt6::Concurrent ${QSCI_LIBRARY})
+target_link_libraries(ide_editor PUBLIC ide_launch ide_tasks ide_comparison ide_languages ide_layout Qt6::Widgets Qt6::Concurrent ${QSCI_LIBRARY} PRIVATE Qt6::Svg)
 
 add_library(ide_projects
   src/desktop/project/projectmenu.cpp
@@ -47,6 +48,31 @@ add_library(ide_workbench src/desktop/settings/workbench.cpp)
 target_compile_features(ide_workbench PUBLIC cxx_std_20)
 target_include_directories(ide_workbench PUBLIC src/desktop)
 target_link_libraries(ide_workbench PUBLIC Qt6::Widgets)
+qt_add_resources(ide_workbench ui_resources PREFIX "/icons" BASE resources/icons
+  FILES
+    resources/icons/actions/branch.svg
+    resources/icons/actions/clear.svg
+    resources/icons/actions/collapse-all.svg
+    resources/icons/actions/commit-message.svg
+    resources/icons/actions/continue.svg
+    resources/icons/actions/debug.svg
+    resources/icons/actions/expand-all.svg
+    resources/icons/actions/files.svg
+    resources/icons/actions/history.svg
+    resources/icons/actions/json.svg
+    resources/icons/actions/new-session.svg
+    resources/icons/actions/preview.svg
+    resources/icons/actions/refresh.svg
+    resources/icons/actions/run.svg
+    resources/icons/actions/settings.svg
+    resources/icons/actions/source.svg
+    resources/icons/actions/split.svg
+    resources/icons/actions/step-over.svg
+    resources/icons/actions/stop.svg
+    resources/icons/actions/terminal.svg
+    resources/icons/controls/chevron-down.svg
+    resources/icons/controls/chevron-up.svg
+    resources/icons/files/vue.svg)
 if(APPLE)
   find_library(CARBON_FRAMEWORK Carbon REQUIRED)
   find_library(APPLICATION_SERVICES_FRAMEWORK ApplicationServices REQUIRED)

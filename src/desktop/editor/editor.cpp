@@ -329,7 +329,7 @@ void Editor::configureSyntax(QsciScintilla* target,const QString& path,bool orig
             lex = new QsciLexerJSON(target);
         else if (ext == "yaml" || ext == "yml")
             lex = new QsciLexerYAML(target);
-        else if (ext == "xml")
+        else if (ext == "xml" || ext == "svg")
             lex = new QsciLexerXML(target);
         else if (ext == "cmake")
             lex = new QsciLexerCMake(target);

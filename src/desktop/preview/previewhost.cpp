@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "previewhost.h"
+#include "svgpreview.h"
 #include "editor/markdownpreview.h"
 #include "layout/layoutstate.h"
 
@@ -12,6 +13,7 @@ struct Provider {
 };
 const Provider *providerFor(const QString &path) {
     static const Provider providers[] = {
+        {"svg", {"svg"}, createSvgPreview},
         {"markdown", {"md", "markdown", "mdown"}, []() -> TextPreview * { return new MarkdownPane; }},
     };
     const auto ext = QFileInfo(path).suffix().toLower();

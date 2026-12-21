@@ -3,8 +3,9 @@ set -euo pipefail
 project=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$project"
 qt=$(brew --prefix qtbase)
+svg=$(brew --prefix qtsvg)
 qsci=$(brew --prefix qscintilla2)
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt;$qsci"
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt;$qsci;$svg"
 cmake --build build --parallel 4
 mkdir -p dist
 stage=$(mktemp -d "$project/build/deploy.XXXXXX")
@@ -16,6 +17,7 @@ cp LICENSE "$resources/licenses/SimpleIDE-GPL-3.0.txt"
 cp third_party/libvterm/LICENSE "$resources/licenses/libvterm-MIT.txt"
 cp "$qsci/LICENSE" "$resources/licenses/QScintilla-GPL-3.0.txt"
 cp "$qt/sbom.spdx.json" "$resources/licenses/qtbase-sbom.spdx.json"
+cp "$svg/sbom.spdx.json" "$resources/licenses/qtsvg-sbom.spdx.json"
 ditto examples "$resources/examples"
 ditto build/debug "$resources/debug"
 "$qt/bin/macdeployqt" "$app" -always-overwrite -verbose=1 > "$stage/deploy.log" 2>&1

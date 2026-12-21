@@ -7,7 +7,7 @@ int main(int argc, char **argv) {
     QCoreApplication::setApplicationName("Simple IDE");
     QGuiApplication::setApplicationDisplayName("Simple IDE");
     QCoreApplication::setApplicationVersion(IDE_VERSION);
-    QApplication::setWindowIcon(QIcon(":/app/icons/simple-ide.png"));
+    QApplication::setWindowIcon(QIcon(":/icons/app/png/1024.png"));
 #ifdef Q_OS_LINUX
     QGuiApplication::setDesktopFileName("org.simpleide.desktop");
 #endif

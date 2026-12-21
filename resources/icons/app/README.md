@@ -2,7 +2,7 @@
 
 `source.png` is the approved original artwork. Preserve its design and transparent exterior.
 
-- `simple-ide.png`: 1024 px master for the application and general use.
+- `png/1024.png`: 1024 px master for the application and general use.
 - `png/`: 16, 20, 24, 32, 40, 48, 64, 96, 128, 256, 512 and 1024 px exports.
 - `simple-ide.ico`: Windows executable and installer, containing sizes 16–256 px.
 - `simple-ide.icns`: macOS bundle, containing standard 1x and 2x icon representations.

@@ -1,9 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(SimpleIDE VERSION 0.4.13 LANGUAGES C CXX)
+project(SimpleIDE VERSION 0.4.15 LANGUAGES C CXX)
 
 include(CTest)
 find_package(Qt6 REQUIRED COMPONENTS Widgets Concurrent Network)
+find_package(Qt6Svg REQUIRED)
 include(cmake/JavaScriptDebugger.cmake)
 find_package(SQLite3 REQUIRED)
 if(NOT TARGET SQLite3::SQLite3)
@@ -28,8 +29,8 @@ target_compile_features(simple_ide PRIVATE cxx_std_20)
 target_include_directories(simple_ide PRIVATE ${QSCI_INCLUDE})
 target_link_libraries(simple_ide PRIVATE ide_project_ui)
 if(APPLE)
-  set_source_files_properties(resources/icons/simple-ide.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-  target_sources(simple_ide PRIVATE resources/icons/simple-ide.icns)
+  set_source_files_properties(resources/icons/app/simple-ide.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  target_sources(simple_ide PRIVATE resources/icons/app/simple-ide.icns)
   set_target_properties(simple_ide PROPERTIES MACOSX_BUNDLE_ICON_FILE simple-ide.icns)
 elseif(WIN32)
   enable_language(RC)
@@ -40,13 +41,13 @@ else()
   install(TARGETS simple_ide RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
   install(FILES packaging/linux/org.simpleide.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
   foreach(icon_size 16 24 32 48 64 96 128 256 512 1024)
-    install(FILES "resources/icons/png/${icon_size}.png"
+    install(FILES "resources/icons/app/png/${icon_size}.png"
       DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/${icon_size}x${icon_size}/apps"
       RENAME org.simpleide.desktop.png)
   endforeach()
 endif()
-qt_add_resources(simple_ide app_icon PREFIX "/app/icons" BASE resources/icons
-  FILES resources/icons/simple-ide.png)
+qt_add_resources(simple_ide app_icon PREFIX "/icons" BASE resources/icons
+  FILES resources/icons/app/png/1024.png)
 
 if(APPLE)
   add_custom_command(TARGET simple_ide POST_BUILD
@@ -54,8 +55,6 @@ if(APPLE)
       "$<TARGET_FILE_DIR:simple_ide>/../Resources/debug/js-debug")
 endif()
 set_target_properties(simple_ide PROPERTIES OUTPUT_NAME "Simple IDE" MACOSX_BUNDLE_BUNDLE_NAME "Simple IDE" MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}" MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}" MACOSX_BUNDLE_GUI_IDENTIFIER "org.simpleide.desktop")
-qt_add_resources(simple_ide ui_resources PREFIX "/ui" BASE resources/ui
-  FILES resources/ui/chevron-down.svg resources/ui/chevron-up.svg resources/ui/chevron-down.png resources/ui/chevron-up.png)
 configure_file(packaging/windows/installer.iss.in "${CMAKE_CURRENT_BINARY_DIR}/installer.iss" @ONLY)
 
 if(BUILD_TESTING)
