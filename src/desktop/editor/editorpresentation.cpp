@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "editorpresentation.h"
+#include "common/theme.h"
 #include <QEvent>
 #include <QTimer>
 #include <Qsci/qscilexer.h>
@@ -101,7 +102,7 @@ class FunctionAccents final : public QObject {
     }
 };
 } // namespace
-QColor paper(bool original) { return QColor(original ? "#252a30" : "#1e1f22"); }
+QColor paper(bool original) { return QColor(original ? "#252a30" : theme::canvas); }
 QColor tone(QColor color, bool original) {
     if (!original)
         return color;

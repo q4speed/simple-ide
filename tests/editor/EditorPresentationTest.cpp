@@ -38,7 +38,12 @@ int main(int argc, char **argv) {
     QString text = "#include \"header.h\"\nnamespace demo {\n// commentOnly()\nint sum(int value) {\n    "
                    "const char *text = \"stringOnly()\";\n    return call(value, 42);\n}\n}\n";
     try {
+        auto matchesTree = [&] {
+            const auto image = editor.code->viewport()->grab().toImage();
+            return image.pixelColor(image.rect().center()) == app.palette().color(QPalette::Base);
+        };
         editor.load("sample.cpp", text, false);
+        check(matchesTree(), "syntax editor uses project tree background");
         auto cpp = qobject_cast<QsciLexerCPP *>(editor.code->lexer());
         check(cpp && cpp->color(QsciLexerCPP::Keyword) == QColor("#cf8e6d"), "keyword palette");
         check(cpp->color(QsciLexerCPP::Number) == QColor("#2aacb8"), "number palette");
@@ -71,6 +76,7 @@ int main(int argc, char **argv) {
               "scroll styles newly visible calls");
         editor.load("plain.txt", "functionLike()", false);
         QTest::qWait(50);
+        check(matchesTree(), "plain editor uses project tree background");
         check(!accent(editor.code, "functionLike"), "unsupported languages have no guessed call accents");
         if (argc > 2) {
             QFile file(QString::fromLocal8Bit(argv[1]));
