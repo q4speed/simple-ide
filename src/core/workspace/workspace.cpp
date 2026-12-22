@@ -1,4 +1,5 @@
 #include "workspace.h"
+#include "treevisibility.h"
 #include "gitprocess.h"
 #include <optional>
 
@@ -43,6 +44,7 @@ Snapshot Workspace::scan(std::shared_ptr<std::atomic_bool> cancel) {
     runGit(root, {"rev-parse", "--show-prefix"}, code);
     bool repo = code == 0;
     QStringList paths;
+    QSet<QString> hidden;
     if (repo) {
         result.gitRepository = true;
         result.branch =
@@ -112,7 +114,7 @@ Snapshot Workspace::scan(std::shared_ptr<std::atomic_bool> cancel) {
                 auto name = f.fileName();
                 if (f.isDir()) {
                     static const QSet<QString> skip = {".git",  "node_modules", ".venv", "dist",
-                                                       "build", "__pycache__",  ".idea"};
+                                                       "build", "__pycache__"};
                     if (!skip.contains(name) && !name.endsWith(".app") && !name.startsWith("build-")) {
                         dirs << f.absoluteFilePath();
                         result.directories.insert(QDir(root).relativeFilePath(f.absoluteFilePath()));
@@ -146,6 +148,8 @@ Snapshot Workspace::scan(std::shared_ptr<std::atomic_bool> cancel) {
         if (!info.exists() && !info.isSymLink())
             continue;
         result.paths << path;
+        if (projecttree::hidden(info))
+            hidden.insert(path);
         if (!info.isFile() || info.isSymLink())
             continue;
         auto it = previous.constFind(path);
@@ -237,6 +241,12 @@ Snapshot Workspace::scan(std::shared_ptr<std::atomic_bool> cancel) {
     result.paths.sort();
     // Build hierarchy and aggregate colours off the GUI thread. Views instantiate only expanded branches.
     QSet<QString> indexed;
+    // Visibility only affects the project tree. Retain paths for Git, history and search.
+    auto addChild = [&](const QString &parent, const QString &path, bool checkDisk) {
+        if (hidden.contains(path) || (checkDisk && projecttree::hidden(QFileInfo(QDir(root).filePath(path)))))
+            return;
+        result.children[parent] << path;
+    };
     for (const auto &path : result.paths) {
         auto parts = path.split('/');
         QString parent;
@@ -244,7 +254,7 @@ Snapshot Workspace::scan(std::shared_ptr<std::atomic_bool> cancel) {
         for (int i = 0; i < parts.size(); ++i) {
             auto key = parent.isEmpty() ? parts[i] : parent + "/" + parts[i];
             if (!indexed.contains(key)) {
-                result.children[parent] << key;
+                addChild(parent, key, i + 1 < parts.size() || result.ignored.contains(key));
                 indexed.insert(key);
             }
             if (i + 1 < parts.size())
@@ -263,7 +273,7 @@ Snapshot Workspace::scan(std::shared_ptr<std::atomic_bool> cancel) {
     if (!repo) {
         for (const auto &path : result.directories)
             if (!indexed.contains(path))
-                result.children[path.left(qMax(0, path.lastIndexOf('/')))] << path;
+                addChild(path.left(qMax(0, path.lastIndexOf('/'))), path, true);
     }
     retainedBytes = cached;
     previous = std::move(next);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "projectfiletree.h"
+#include "treevisibility.h"
 #include "asyncresult.h"
 #include "documentservice.h"
 #include "layout/layoutstate.h"
@@ -172,8 +173,8 @@ void ProjectFileTree::reset(const QString &directory) {
 }
 
 void ProjectFileTree::apply(const Snapshot &next) {
-    bool changed = next.paths != snapshot.paths || next.ignored != snapshot.ignored ||
-                   next.directories != snapshot.directories;
+    const bool changed = next.ignored != snapshot.ignored || next.directories != snapshot.directories ||
+                         next.children != snapshot.children;
     snapshot = next;
     for (auto it = pendingSavedColors.begin(); it != pendingSavedColors.end();)
         if (snapshot.revisions.value(it.key()) == it.value())
@@ -234,8 +235,10 @@ void ProjectFileTree::populateIgnored(QTreeWidgetItem *item) {
         [abs = QDir(root).filePath(path)] {
             if (QFileInfo(abs).isSymLink())
                 return QFileInfoList{};
-            return QDir(abs).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden,
-                                           QDir::DirsFirst | QDir::Name);
+            auto entries = QDir(abs).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden,
+                                                   QDir::DirsFirst | QDir::Name);
+            entries.removeIf(projecttree::hidden);
+            return entries;
         },
         [this, index, path](const QFileInfoList &children) {
             if (!index.isValid())
@@ -408,6 +411,14 @@ void ProjectFileTree::renameTreeItems(const QString &path, const QString &destin
     const bool moving = QFileInfo(path).path() != QFileInfo(destination).path();
     const auto parent = destination.left(qMax(0, destination.lastIndexOf('/')));
     auto folder = node(parent);
+    if (projecttree::hidden(QFileInfo(QDir(root).filePath(destination)))) {
+        removeFile(path);
+        return;
+    }
+    if (!item && folder && snapshot.isIgnored(parent)) {
+        revealFolder(parent);
+        return;
+    }
     if (moving && item && !folder) {
         // Undo can return to an unloaded branch. The next scan reconciles its rows.
         removeFile(path);

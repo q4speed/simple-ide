@@ -2,6 +2,9 @@
 #include "project/projectwindow_p.h"
 #include <QtTest>
 #include <stdexcept>
+#ifdef Q_OS_MACOS
+#include <sys/stat.h>
+#endif
 namespace {
 void check(bool ok, const char *message) {
     if (!ok)
@@ -48,7 +51,7 @@ int main(int argc, char **argv) {
             loaded(w);
             check(!node(w, "")->isExpanded(), "cold process preserves collapsed root");
             node(w, "")->setExpanded(true);
-            check(await([&] { return node(w, ".cache/deep") && node(w, ".cache/deep")->isExpanded(); }),
+            check(await([&] { return node(w, ".idea/deep") && node(w, ".idea/deep")->isExpanded(); }),
                   "cold process restores async ignored directories");
             check(!node(w, "tests")->isExpanded(), "cold process preserves closed directory");
             return 0;
@@ -76,28 +79,55 @@ int main(int argc, char **argv) {
         for (const auto &root : {a.path(), b.path()}) {
             write(root, "src/nested/a.cpp");
             write(root, "tests/b.cpp");
+            write(root, ".DS_Store");
+            write(root, ".agents/config");
+            write(root, ".idea/deep/saved.txt");
+            write(root, "src/placeholder/.gitkeep");
         }
-        write(a.path(), ".gitignore", ".cache/\n");
-        write(a.path(), ".cache/deep/saved.txt");
+#ifdef Q_OS_MACOS
+        write(a.path(), "hidden-by-flag");
+        check(::chflags(QFile::encodeName(a.filePath("hidden-by-flag")).constData(), UF_HIDDEN) == 0,
+              "set macOS hidden flag");
+#endif
+        write(a.path(), ".gitignore", ".idea/\n");
+        write(a.path(), ".idea/.DS_Store");
+        write(a.path(), ".idea/.nested/data");
         check(gitprocess::execute(a.path(), {"init"}).code == 0, "git fixture");
+        check(gitprocess::execute(a.path(), {"add", "src/placeholder/.gitkeep"}).code == 0, "track placeholder");
+        auto checkVisibility = [&](ProjectWindow &w) {
+            check(!node(w, ".DS_Store"), "hide Finder metadata");
+            check(node(w, ".agents") && node(w, ".idea"), "show project configuration directories");
+            node(w, "src")->setExpanded(true);
+            check(node(w, "src/placeholder"), "parent of hidden file remains visible");
+            node(w, "src/placeholder")->setExpanded(true);
+            check(!node(w, "src/placeholder/.gitkeep"), "hide placeholder");
+            node(w, "src")->setExpanded(false);
+        };
         {
             ProjectWindow w(a.path());
             loaded(w);
             check(node(w, "")->isExpanded() && !node(w, "src")->isExpanded() &&
                       !node(w, "tests")->isExpanded(),
                   "first open expands only project root");
+            checkVisibility(w);
+#ifdef Q_OS_MACOS
+            check(!node(w, "hidden-by-flag"), "honor the macOS hidden flag");
+#endif
             node(w, "src")->setExpanded(true);
             node(w, "src/nested")->setExpanded(true);
-            node(w, ".cache")->setExpanded(true);
-            check(await([&] { return node(w, ".cache/deep"); }), "ignored children load");
-            node(w, ".cache/deep")->setExpanded(true);
-            check(await([&] { return node(w, ".cache/deep/saved.txt"); }), "nested ignored children load");
+            node(w, ".idea")->setExpanded(true);
+            check(await([&] { return node(w, ".idea/deep"); }), "ignored children load");
+            check(!node(w, ".idea/.DS_Store") && node(w, ".idea/.nested") && node(w, ".gitignore"),
+                  "same visibility rules inside ignored folders");
+            node(w, ".idea/deep")->setExpanded(true);
+            check(await([&] { return node(w, ".idea/deep/saved.txt"); }), "nested ignored children load");
             node(w, "src")->setExpanded(false);
         }
         {
             ProjectWindow w(b.path());
             loaded(w);
             check(!node(w, "src")->isExpanded(), "projects do not share expansion state");
+            checkVisibility(w);
             node(w, "tests")->setExpanded(true);
         }
         {
@@ -105,7 +135,7 @@ int main(int argc, char **argv) {
             loaded(w);
             check(!node(w, "src")->isExpanded() && !node(w, "tests")->isExpanded(),
                   "reopen preserves collapsed folders");
-            check(await([&] { return node(w, ".cache/deep") && node(w, ".cache/deep")->isExpanded(); }),
+            check(await([&] { return node(w, ".idea/deep") && node(w, ".idea/deep")->isExpanded(); }),
                   "reopen restores nested async ignored folder");
             node(w, "src")->setExpanded(true);
             check(await([&] { return node(w, "src/nested") && node(w, "src/nested")->isExpanded(); }),
