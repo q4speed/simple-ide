@@ -143,7 +143,7 @@ documents::MoveResult documents::moveFiles(const QString &root, const QStringLis
 
 documents::MoveResult documents::relocateFiles(const QString &root, const QMap<QString, QString> &paths) {
     const auto canonical = QDir(root).canonicalPath();
-    const QDir base(canonical);
+    QDir base(canonical);
     const auto valid = [](const QString &path) {
         return !path.isEmpty() && path != "." && path != ".." && !path.startsWith("../") &&
                QDir::isRelativePath(path) && QDir::cleanPath(path) == path &&
@@ -161,11 +161,18 @@ documents::MoveResult documents::relocateFiles(const QString &root, const QMap<Q
         const auto target = existing.absoluteDir();
         if (!valid(dest) || !target.exists() || target.canonicalPath() != target.absolutePath())
             return {{}, "目标目录不存在或经过符号链接。"};
-        if (!valid(path) || !source.isFile() || source.isSymLink() ||
+        if (!valid(path) || (!source.isFile() && !source.isDir()) || source.isSymLink() ||
             source.canonicalFilePath() != source.absoluteFilePath())
             return {{}, "无法移动文件，请检查路径和符号链接。\n" + path};
         if (dest == path)
             continue;
+        if (source.isDir()) {
+            QDir ancestor(target);
+            do {
+                if (QFileInfo(ancestor.absolutePath()) == source)
+                    return {{}, "不能将文件夹移动到自身或其子目录。\n" + path};
+            } while (ancestor.cdUp());
+        }
         if (names.contains(dest) || existing.exists() || existing.isSymLink())
             return {{}, "目标位置存在同名冲突，未移动任何文件。\n" + dest};
         names.insert(dest);
@@ -174,7 +181,7 @@ documents::MoveResult documents::relocateFiles(const QString &root, const QMap<Q
 
     MoveResult result;
     for (auto it = plan.cbegin(); it != plan.cend(); ++it) {
-        if (QFile::rename(base.filePath(it.key()), base.filePath(it.value()))) {
+        if (base.rename(it.key(), it.value())) {
             result.moved.insert(it.key(), it.value());
             continue;
         }
@@ -182,7 +189,7 @@ documents::MoveResult documents::relocateFiles(const QString &root, const QMap<Q
         // Only report paths that actually changed if a rollback also fails.
         for (const auto &from : result.moved.keys()) {
             const auto to = result.moved.value(from);
-            if (QFile::rename(base.filePath(to), base.filePath(from)))
+            if (base.rename(to, from))
                 result.moved.remove(from);
             else
                 result.error += "\n无法移回原位置，文件保留在 " + to;

@@ -72,9 +72,12 @@ int main(int argc, char **argv) {
         check(!documents::moveFiles(root.path(), {"occupied.txt", "other/occupied.txt"}, "dest").error.isEmpty(),
               "reject duplicate destination names");
         check(!documents::moveFiles(root.path(), {"TWO.txt"}, "..").error.isEmpty() &&
-                  !documents::moveFiles(root.path(), {"folder"}, "dest").error.isEmpty() &&
+                  !documents::moveFiles(root.path(), {"folder"}, "folder").error.isEmpty() &&
+                  !documents::moveFiles(root.path(), {"folder"}, "folder/nested").error.isEmpty() &&
+                  !documents::moveFiles(root.path(), {"folder", "existing.txt"}, "dest").error.isEmpty() &&
+                  QFile::exists(root.filePath("folder/nested/item.py")) &&
                   !documents::moveFiles(root.path(), {"TWO.txt"}, "alias").error.isEmpty(),
-              "reject escapes, directory sources and linked destinations");
+              "reject escapes, cycles, conflicting batches and linked destinations");
         QProcess git;
         git.setWorkingDirectory(root.path());
         git.start("git", {"init", "-q"});
@@ -132,7 +135,7 @@ int main(int argc, char **argv) {
             tree->scrollToItem(item);
             QTest::mouseClick(tree->viewport(), Qt::LeftButton, modifiers, tree->visualItemRect(item).center());
         };
-        auto drop = [&](const QString &folder) {
+        auto drop = [&](const QString &folder, bool allowed = true) {
             std::unique_ptr<QMimeData> mime(tree->mimeData(tree->selectedItems()));
             auto item = treeItem(folder);
             check(item && mime, "internal file drag");
@@ -142,6 +145,12 @@ int main(int argc, char **argv) {
             QApplication::sendEvent(tree->viewport(), &enter);
             QDragMoveEvent move(point, Qt::MoveAction, mime.get(), Qt::LeftButton, Qt::NoModifier);
             QApplication::sendEvent(tree->viewport(), &move);
+            if (!allowed) {
+                check(!move.isAccepted(), "invalid drag target");
+                QDragLeaveEvent leave;
+                QApplication::sendEvent(tree->viewport(), &leave);
+                return;
+            }
             if (folder == "dest")
                 check(await([&] { return item->isExpanded(); }), "hover expands a collapsed target");
             QDropEvent release(point, Qt::MoveAction, mime.get(), Qt::LeftButton, Qt::NoModifier);
@@ -151,7 +160,34 @@ int main(int argc, char **argv) {
         click("existing.txt", Qt::NoModifier);
         click("TWO.txt", Qt::ShiftModifier);
         check(tree->selectedItems().size() >= 3, "shift selects a range of files");
-        check(!tree->mimeData({treeItem("folder")}), "folders are not file drag sources");
+        check(!tree->mimeData({treeItem("")}), "project root cannot be dragged");
+        click("folder", Qt::NoModifier);
+        drop("folder", false);
+        drop("folder/nested", false);
+        click("folder/nested/item.py", Qt::ControlModifier);
+        click("TWO.txt", Qt::ControlModifier);
+        check(tree->selectedItems().size() == 3, "mixed drag including a selected descendant");
+        drop("dest");
+        check(read(root.filePath("dest/folder/nested/item.py")) == "original\n" &&
+                  !QFile::exists(root.filePath("dest/item.py")) && read(root.filePath("dest/TWO.txt")) == "one" &&
+                  !treeItem("folder") && treeItem("dest/folder") && treeItem("dest/folder/nested/item.py") &&
+                  !treeItem("dest/folder")->data(0, Qt::UserRole).isValid(), "move folder as one subtree");
+        check(await([&] { return treeItem("dest/folder") && treeItem("dest/folder")->isExpanded() &&
+                                  treeItem("dest/folder/nested") && treeItem("dest/folder/nested")->isExpanded(); }),
+              "expanded descendants follow folder");
+        check(editor->code->text() == draft && w.tabs->tabToolTip(w.tabs->indexOf(editor)) ==
+                  "dest/folder/nested/item.py" && lists->owner("dest/folder/nested/item.py") == group,
+              "open editor and changelist follow directory move");
+        QTest::keySequence(tree, QKeySequence::Undo);
+        check(treeItem("folder/nested/item.py") && treeItem("TWO.txt") &&
+              QFile::exists(root.filePath("folder/nested/item.py")), "undo mixed drag");
+        QTest::keySequence(tree, QKeySequence::Redo);
+        check(treeItem("dest/folder/nested/item.py") && treeItem("dest/TWO.txt"), "redo mixed drag");
+        click("dest/folder", Qt::NoModifier);
+        click("dest/TWO.txt", Qt::ControlModifier);
+        drop("");
+        check(treeItem("folder/nested/item.py") && treeItem("TWO.txt") && editor->code->text() == draft,
+              "drag folder and file back to project root");
         click("folder/nested/item.py", Qt::NoModifier);
         click("TWO.txt", Qt::ControlModifier);
         check(tree->selectedItems().size() == 2, "select files from different folders");
@@ -196,9 +232,19 @@ int main(int argc, char **argv) {
             check(found, "tree context menu exposes rename command");
         }
         rename("folder", "renamed");
-        QTest::keySequence(tree, QKeySequence::Undo);
+        auto historyFromMenu = [&](const QString &label) {
+            std::unique_ptr<QMenu> menu(w.createProjectMenu("existing.txt"));
+            for (auto action : menu->actions()) {
+                if (action->text() == label && action->isEnabled()) {
+                    action->trigger();
+                    return;
+                }
+            }
+            throw std::runtime_error("missing generic tree history action");
+        };
+        historyFromMenu("撤销");
         check(QFile::exists(root.filePath("folder/nested/item.py")), "undo rename");
-        QTest::keySequence(tree, QKeySequence::Redo);
+        historyFromMenu("重做");
         check(QFile::exists(root.filePath("renamed/nested/item.py")), "redo rename");
         auto migrated = configs.load();
         check(migrated.configs.size() == 3 && migrated.configs[0].cwd == "renamed/nested" &&

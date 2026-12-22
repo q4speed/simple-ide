@@ -87,16 +87,17 @@ class ProjectWindow : public QMainWindow {
 
     struct FileAction {
         enum Kind { Remove, Restore, Move, Rename } kind;
-        QString label;
         QMap<QString, QString> paths; // project path -> destination or temporary snapshot
-        std::shared_ptr<QTemporaryDir> backup;
+        std::shared_ptr<QTemporaryDir> backup{};
+        QMap<QString, QByteArray> fingerprints{}; // expected contents before removing an item
     };
     QList<FileAction> fileUndo, fileRedo;
     QStringList selectedProjectPaths(const QString &path) const;
     void rememberFileAction(FileAction action);
     void replayFileAction(bool redo);
-    enum class Removal { Delete, UndoPaste };
-    FileAction removeProjectItems(const QStringList &paths, Removal mode);
+    enum class Removal { Delete, UndoPaste, RedoDelete };
+    FileAction removeProjectItems(const QStringList &paths, Removal mode,
+                                  const QMap<QString, QByteArray> &expected = {});
     void deleteProjectFile(const QString &path);
     bool nodeDirectory(const QString &path) const;
     QString nodeFolder(const QString &path) const;

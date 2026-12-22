@@ -38,11 +38,10 @@ QMenu *ProjectWindow::createProjectMenu(const QString &path) {
     for (const bool redo : {false, true}) {
         const auto &stack = redo ? fileRedo : fileUndo;
         const QString verb = redo ? "重做" : "撤销";
-        auto action = menu->addAction(verb + (stack.isEmpty() ? QString{} : stack.last().label),
-                                      this, [this, redo] { replayFileAction(redo); });
+        auto action = menu->addAction(verb, this, [this, redo] { replayFileAction(redo); });
         action->setEnabled(!stack.isEmpty());
         action->setShortcut(redo ? QKeySequence::Redo : QKeySequence::Undo);
-        action->setToolTip(verb + "当前项目上一次文件树操作");
+        action->setToolTip(redo ? "重新执行刚撤销的文件树操作" : "撤销上一次文件树操作");
     }
     menu->addSeparator();
     auto copy = menu->addAction("复制", this, [this, path] { copyProjectItems(path); });

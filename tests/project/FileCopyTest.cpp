@@ -119,13 +119,21 @@ int main(int argc, char **argv) {
                 dialog->reject();
             }
         });
+        put(root.filePath("target/source 副本/one.txt"), "two");
+        unexpected.start(10);
+        trigger("target", "撤销");
+        unexpected.stop();
+        check(prompted && read(root.filePath("target/source 副本/one.txt")) == "two",
+              "a later edit blocks undo without removing the edited folder");
+        put(root.filePath("target/source 副本/one.txt"), "one");
+        prompted = false;
         unexpected.start(10);
         undo();
         unexpected.stop();
         check(!prompted, "undo paste skips confirmation");
         check(!QFileInfo::exists(root.filePath("target/source 副本")), "undo paste");
         app.clipboard()->clear();
-        redo();
+        trigger("target", "重做");
         check(read(root.filePath("target/source 副本/one.txt")) == "one", "redo independent of clipboard");
         check(await([&] { return treeItem("target/source") && treeItem("target/keep 副本.txt"); }), "tree ready");
         tree->setCurrentItem(treeItem("target/source"), 0, QItemSelectionModel::ClearAndSelect);
@@ -158,6 +166,15 @@ int main(int argc, char **argv) {
         check(QFile::remove(root.filePath("target/keep 副本.txt")), "remove fixture");
         undo();
         check(read(root.filePath("target/keep 副本.txt")) == "other", "retry undo");
+        trigger("source", "复制");
+        trigger("target", "粘贴");
+        check(await([&] { return w.statusBar()->currentMessage().contains("无法重做"); }),
+              "new operation explains lost redo");
+        redo();
+        check(w.statusBar()->currentMessage().contains("没有可重做") && QFile::exists(root.filePath("target/source")),
+              "redo stays invalid after new operation");
+        trigger("target", "撤销");
+        check(!QFileInfo::exists(root.filePath("target/source 副本 2")), "new operation is undoable");
 #ifndef Q_OS_WIN
         QTemporaryDir external;
         check(QFile::link(".", external.filePath("loop")), "create link");

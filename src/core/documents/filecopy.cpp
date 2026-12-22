@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "documentservice.h"
+#include <algorithm>
 #include <filesystem>
 #include <vector>
 
@@ -7,35 +8,53 @@ namespace {
 namespace fs = std::filesystem;
 
 // Walk the disk, including hidden entries and empty directories. Never descend through links.
-bool copyTree(const fs::path &source, const fs::path &destination, const std::atomic_bool *cancel) {
+bool copyTree(const fs::path &source, const fs::path &destination, const std::atomic_bool *cancel,
+              QByteArray &fingerprint) {
+    // Stable across renames and restores, independent of directory enumeration order.
+    QCryptographicHash digest(QCryptographicHash::Sha256);
     std::vector<std::pair<fs::path, fs::path>> pending{{source, destination}};
     while (!pending.empty()) {
         if (cancel && cancel->load()) return false;
         auto [from, to] = std::move(pending.back());
         pending.pop_back();
         const auto type = fs::symlink_status(from);
+        digest.addData(QFileInfo(from.lexically_relative(source)).filePath().toUtf8());
+        digest.addData(QByteArrayView("\0", 1));
         if (fs::is_symlink(type)) {
             fs::copy_symlink(from, to);
+            digest.addData(QByteArrayView("L"));
+            digest.addData(QFileInfo(fs::read_symlink(to)).filePath().toUtf8());
+            digest.addData(QByteArrayView("\0", 1));
         } else if (fs::is_directory(type)) {
 #ifdef Q_OS_WIN
             if (QFileInfo(from).isJunction())
                 throw fs::filesystem_error("junction", from, std::make_error_code(std::errc::not_supported));
 #endif
+            digest.addData(QByteArrayView("D"));
             fs::create_directory(to, from);
 #ifndef Q_OS_WIN
             // Read-only source directories still need to be populated in the copy.
             fs::permissions(to, fs::perms::owner_all, fs::perm_options::add);
 #endif
+            const auto start = pending.size();
             for (const auto &child : fs::directory_iterator(from)) {
                 if (cancel && cancel->load()) return false;
                 pending.emplace_back(child.path(), to / child.path().filename());
             }
+            std::sort(pending.begin() + start, pending.end());
         } else if (fs::is_regular_file(type)) {
             fs::copy_file(from, to);
+            QFile file(to);
+            QCryptographicHash content(QCryptographicHash::Sha256);
+            if (!file.open(QIODevice::ReadOnly) || !content.addData(&file))
+                throw fs::filesystem_error("read copy", from, std::make_error_code(std::errc::io_error));
+            digest.addData(QByteArrayView("F"));
+            digest.addData(content.result());
         } else {
             throw fs::filesystem_error("special file", from, std::make_error_code(std::errc::not_supported));
         }
     }
+    fingerprint = digest.result();
     return !cancel || !cancel->load();
 }
 
@@ -92,8 +111,9 @@ documents::CopyResult documents::copyPaths(const QString &root, const QStringLis
             break;
         }
         const auto temp = stage.filePath("item");
+        QByteArray fingerprint;
         try {
-            if (!copyTree(source.filesystemFilePath(), QFileInfo(temp).filesystemFilePath(), cancel)) {
+            if (!copyTree(source.filesystemFilePath(), QFileInfo(temp).filesystemFilePath(), cancel, fingerprint)) {
                 result.error = "已取消复制。";
                 break;
             }
@@ -107,6 +127,7 @@ documents::CopyResult documents::copyPaths(const QString &root, const QStringLis
             break;
         }
         result.copied << QDir(base).relativeFilePath(dest);
+        result.fingerprints.insert(result.copied.last(), fingerprint);
     }
     return result;
 }

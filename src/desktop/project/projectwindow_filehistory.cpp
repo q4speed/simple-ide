@@ -4,7 +4,14 @@
 
 void ProjectWindow::rememberFileAction(FileAction action) {
     if (action.paths.isEmpty()) return;
-    fileRedo.clear();
+    if (!fileRedo.isEmpty()) {
+        fileRedo.clear();
+        // Closing a context menu clears the status tip, so publish after it closes.
+        QTimer::singleShot(0, this, [this, owner = ws] {
+            if (owner == ws)
+                statusBar()->showMessage("文件树有新操作，之前撤销的操作已无法重做。", 5000);
+        });
+    }
     fileUndo.append(std::move(action));
     if (fileUndo.size() > 30)
         fileUndo.removeFirst();
@@ -16,13 +23,14 @@ void ProjectWindow::deleteProjectFile(const QString &path) {
         rememberFileAction(removeProjectItems(paths, Removal::Delete));
 }
 
-ProjectWindow::FileAction ProjectWindow::removeProjectItems(const QStringList &paths, Removal mode) {
+ProjectWindow::FileAction ProjectWindow::removeProjectItems(const QStringList &paths, Removal mode,
+                                                             const QMap<QString, QByteArray> &expected) {
     const bool undoPaste = mode == Removal::UndoPaste;
-    FileAction restore{FileAction::Restore, undoPaste ? "粘贴" : "删除", {}, {}};
+    FileAction restore{FileAction::Restore, {}};
     const auto owner = ws;
     const auto revision = pathRevision;
     const QDir root(owner->root);
-    const QString title = undoPaste ? "撤销粘贴" : "删除文件";
+    const QString title = undoPaste ? "撤销" : mode == Removal::RedoDelete ? "重做" : "删除文件";
     auto dirty = [&] {
         for (auto it = docs.cbegin(); it != docs.cend(); ++it)
             for (const auto &path : paths)
@@ -62,7 +70,7 @@ ProjectWindow::FileAction ProjectWindow::removeProjectItems(const QStringList &p
         dialogui::notice(this, title, "无法创建撤销副本，未删除任何内容。");
         return restore;
     }
-    auto snapshot = background::wait(this, "正在准备撤销副本…", [root, paths, store](auto cancel) {
+    auto snapshot = background::wait(this, "正在准备撤销副本…", [root, paths, store, expected, mode](auto cancel) {
         documents::CopyResult result;
         for (const auto &path : paths) {
             const auto folder = QString::number(result.copied.size());
@@ -73,6 +81,10 @@ ProjectWindow::FileAction ProjectWindow::removeProjectItems(const QStringList &p
             const auto copy = documents::copyPaths(store, {root.filePath(path)}, folder, cancel.get(), false);
             if (!copy.error.isEmpty()) {
                 result.error = copy.error;
+                break;
+            }
+            if (mode != Removal::Delete && copy.fingerprints.value(copy.copied.first()) != expected.value(path)) {
+                result.error = "文件或文件夹内容已变化，无法继续操作。\n" + path;
                 break;
             }
             result.copied.append(copy.copied);
@@ -115,15 +127,28 @@ ProjectWindow::FileAction ProjectWindow::removeProjectItems(const QStringList &p
 void ProjectWindow::replayFileAction(bool redo) {
     auto &from = redo ? fileRedo : fileUndo;
     auto &to = redo ? fileUndo : fileRedo;
-    if (!ws || from.isEmpty()) return;
+    if (!ws) return;
+    const QString title = redo ? "重做" : "撤销";
+    if (from.isEmpty()) {
+        statusBar()->showMessage("当前没有可" + title + "的文件树操作。", 3500);
+        return;
+    }
     const auto owner = ws;
     const auto action = from.last();
-    const auto title = (redo ? "重做" : "撤销") + action.label;
-    FileAction inverse{action.kind, action.label, {}, {}};
+    FileAction inverse{action.kind, {}};
+    if (action.kind != FileAction::Restore) {
+        for (const auto &path : action.paths.keys()) {
+            if (!QFileInfo::exists(QDir(owner->root).filePath(path))) {
+                dialogui::notice(this, title, "文件树已变化，无法继续操作。\n" + path);
+                return;
+            }
+        }
+    }
     QString error;
     QStringList completed;
     if (action.kind == FileAction::Remove) {
-        inverse = removeProjectItems(action.paths.keys(), redo ? Removal::Delete : Removal::UndoPaste);
+        inverse = removeProjectItems(action.paths.keys(), redo ? Removal::RedoDelete : Removal::UndoPaste,
+                                     action.fingerprints);
         completed = inverse.paths.keys();
     } else if (action.kind == FileAction::Restore) {
         inverse.kind = FileAction::Remove;
@@ -143,6 +168,7 @@ void ProjectWindow::replayFileAction(bool redo) {
                 auto copy = documents::copyPaths(root.path(), {it.value()}, parent == "." ? QString{} : parent,
                                                  cancel.get(), false);
                 restored.copied.append(copy.copied);
+                restored.fingerprints.insert(copy.fingerprints);
                 if (!copy.error.isEmpty()) {
                     restored.error = copy.error;
                     break;
@@ -153,6 +179,7 @@ void ProjectWindow::replayFileAction(bool redo) {
         if (ws != owner) return;
         error = result.error;
         completed = result.copied;
+        inverse.fingerprints = result.fingerprints;
         for (const auto &path : completed) {
             ++pathRevision;
             inverse.paths.insert(path, {});
@@ -188,8 +215,10 @@ void ProjectWindow::replayFileAction(bool redo) {
     if (ws != owner) return;
     if (!completed.isEmpty()) {
         // On cancellation or a partial failure only advance the items actually changed.
-        for (const auto &path : completed)
+        for (const auto &path : completed) {
             from.last().paths.remove(path);
+            from.last().fingerprints.remove(path);
+        }
         if (from.last().paths.isEmpty()) from.removeLast();
         to.append(std::move(inverse));
         if (action.kind != FileAction::Remove) {

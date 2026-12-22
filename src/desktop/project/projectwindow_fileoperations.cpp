@@ -54,7 +54,7 @@ void ProjectWindow::renameProjectPath(const QString &path) {
             fail(result.error);
         return;
     }
-    rememberFileAction({FileAction::Rename, "重命名", {{result.path, path}}, {}});
+    rememberFileAction({FileAction::Rename, {{result.path, path}}});
     applyPathChange(path, result.path);
     console->refreshLocalChanges();
     updateMode();
@@ -65,21 +65,9 @@ void ProjectWindow::renameProjectPath(const QString &path) {
 
 QStringList ProjectWindow::selectedProjectPaths(const QString &path) const {
     if (!ws || path.isEmpty()) return {};
-    QStringList paths;
     const auto target = fileTree->node(path);
-    if (target && target->isSelected()) {
-        for (auto item : tree->selectedItems()) {
-            if (!item->parent()) continue;
-            bool included = false;
-            for (auto parent = item->parent(); parent && parent->parent(); parent = parent->parent())
-                if (parent->isSelected()) { included = true; break; }
-            if (!included)
-                paths << item->data(0, Qt::UserRole + 1).toString();
-        }
-    } else {
-        paths << path;
-    }
-    return paths;
+    return target && target->isSelected() ? ProjectTree::selectionPaths(tree->selectedItems())
+                                          : QStringList{path};
 }
 
 void ProjectWindow::copyProjectItems(const QString &path) {
@@ -113,7 +101,7 @@ void ProjectWindow::pasteProjectItems(const QString &path) {
     }
     if (owner != ws) return;
     if (!result.copied.isEmpty()) {
-        FileAction undo{FileAction::Remove, "粘贴", {}, {}};
+        FileAction undo{FileAction::Remove, {}, {}, result.fingerprints};
         for (const auto &item : result.copied)
             undo.paths.insert(item, {});
         rememberFileAction(std::move(undo));
@@ -148,7 +136,7 @@ void ProjectWindow::moveProjectFiles(const QStringList &paths, const QString &fo
     for (auto it = result.moved.cbegin(); it != result.moved.cend(); ++it)
         applyPathChange(it.key(), it.value());
     if (!result.moved.isEmpty()) {
-        FileAction undo{FileAction::Move, "移动", {}, {}};
+        FileAction undo{FileAction::Move, {}};
         for (auto it = result.moved.cbegin(); it != result.moved.cend(); ++it)
             undo.paths.insert(it.value(), it.key());
         rememberFileAction(std::move(undo));

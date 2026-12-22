@@ -40,6 +40,7 @@ MoveResult relocateFiles(const QString &root, const QMap<QString, QString> &path
 struct CopyResult {
     QStringList copied;
     QString error;
+    QMap<QString, QByteArray> fingerprints{};
 };
 // Sources are absolute clipboard paths, the destination is relative to the project.
 CopyResult copyPaths(const QString &root, const QStringList &sources, const QString &folder,

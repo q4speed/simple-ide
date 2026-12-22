@@ -14,20 +14,37 @@ class FileDrag final : public QMimeData {
   public:
     const ProjectTree *source;
     QStringList paths;
+    bool singleFile = false;
     explicit FileDrag(const ProjectTree *tree) : source(tree) {
         setData("application/x-simple-ide-project-files", "move");
     }
 };
 } // namespace
 
+QStringList ProjectTree::selectionPaths(const QList<QTreeWidgetItem *> &items) {
+    const QSet<QTreeWidgetItem *> selected(items.begin(), items.end());
+    QStringList paths;
+    for (auto item : items) {
+        const auto file = item->data(0, Qt::UserRole);
+        const auto path = file.isValid() ? file.toString() : item->data(0, PathRole).toString();
+        if (path.isEmpty()) continue; // Project root.
+        bool covered = false;
+        for (auto parent = item->parent(); parent && parent->parent(); parent = parent->parent()) {
+            if (selected.contains(parent)) {
+                covered = true;
+                break;
+            }
+        }
+        if (!covered)
+            paths << path;
+    }
+    return paths;
+}
+
 QMimeData *ProjectTree::mimeData(const QList<QTreeWidgetItem *> &items) const {
     auto data = std::make_unique<FileDrag>(this);
-    for (auto item : items) {
-        const auto path = item->data(0, Qt::UserRole).toString();
-        if (path.isEmpty())
-            return nullptr;
-        data->paths << path;
-    }
+    data->paths = selectionPaths(items);
+    data->singleFile = items.size() == 1 && items.first()->data(0, Qt::UserRole).isValid();
     return data->paths.isEmpty() ? nullptr : data.release();
 }
 
@@ -39,7 +56,7 @@ void ProjectTree::startDrag(Qt::DropActions) {
     auto drag = new QDrag(this);
     drag->setMimeData(data);
     QLabel label(data->paths.size() == 1 ? QFileInfo(data->paths.first()).fileName()
-                                         : QString("%1 个文件").arg(data->paths.size()));
+                                         : QString("%1 项").arg(data->paths.size()));
     label.setTextFormat(Qt::PlainText);
     label.setMargin(5);
     label.adjustSize();
@@ -57,7 +74,7 @@ const QMimeData *ProjectTree::dragData(const QDropEvent *event) const {
 
 QString ProjectTree::draggedFile(const QDropEvent *event) const {
     auto data = dynamic_cast<const FileDrag *>(dragData(event));
-    if (!data || data->source != this || data->paths.size() != 1) return {};
+    if (!data || data->source != this || !data->singleFile) return {};
     return data->paths.first();
 }
 
@@ -78,10 +95,14 @@ QTreeWidgetItem *ProjectTree::destination(const QDropEvent *event) const {
     if (!data || data->source != this || !item || item->data(0, Qt::UserRole).isValid())
         return nullptr;
     const auto folder = item->data(0, PathRole).toString();
-    for (const auto &path : data->paths)
+    bool changesParent = false;
+    for (const auto &path : data->paths) {
+        if (folder == path || folder.startsWith(path + "/"))
+            return nullptr;
         if (path.left(qMax(0, path.lastIndexOf('/'))) != folder)
-            return item;
-    return nullptr;
+            changesParent = true;
+    }
+    return changesParent ? item : nullptr;
 }
 
 void ProjectTree::dragMoveEvent(QDragMoveEvent *event) {
@@ -380,48 +401,55 @@ void ProjectFileTree::refreshColors(QSet<QString> dirty) {
 }
 
 void ProjectFileTree::renameTreeItems(const QString &path, const QString &destination) {
-    if (auto item = node(path); item && QFileInfo(path).path() != QFileInfo(destination).path()) {
-        const auto parent = destination.left(qMax(0, destination.lastIndexOf('/')));
-        auto folder = node(parent);
-        if (!folder) {
-            removeFile(path);
-            return;
-        }
+    auto item = node(path);
+    const bool file = item && item->data(0, Qt::UserRole).isValid();
+    if (!file)
+        layoutstate::renamedTreePaths(treeState, path, destination);
+    const bool moving = QFileInfo(path).path() != QFileInfo(destination).path();
+    const auto parent = destination.left(qMax(0, destination.lastIndexOf('/')));
+    auto folder = node(parent);
+    if (moving && item && !folder) {
+        // Undo can return to an unloaded branch. The next scan reconciles its rows.
+        removeFile(path);
+        return;
+    }
+    if (moving && item) {
         folder->setExpanded(true);
         const bool current = tree->currentItem() == item;
         item->parent()->removeChild(item);
         folder->addChild(item);
-        treeNodes.remove(path);
-        treeNodes.insert(destination, item);
-        item->setData(0, PathRole, destination);
-        item->setData(0, Qt::UserRole, destination);
-        item->setData(0, ProjectTreeItem::GitIgnoredRole, snapshot.isIgnored(parent));
-        item->setToolTip(0, destination);
         if (current)
             tree->setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
         item->setSelected(true);
-        folder->sortChildren(0, Qt::AscendingOrder);
+    }
+
+    // Remap every loaded descendant without changing a directory into a file.
+    QList<QTreeWidgetItem *> pending;
+    if (item) pending << item;
+    while (!pending.isEmpty()) {
+        auto child = pending.takeLast();
+        const auto old = child->data(0, PathRole).toString();
+        const auto next = documents::renamedPath(old, path, destination);
+        treeNodes.remove(old);
+        treeNodes.insert(next, child);
+        child->setData(0, PathRole, next);
+        if (child->data(0, Qt::UserRole).isValid())
+            child->setData(0, Qt::UserRole, next);
+        if (moving)
+            child->setData(0, ProjectTreeItem::GitIgnoredRole, snapshot.isIgnored(parent));
+        child->setText(0, QFileInfo(next).fileName());
+        child->setToolTip(0, QDir(root).filePath(next));
+        for (int i = 0; i < child->childCount(); ++i)
+            pending << child->child(i);
+    }
+    if (item) item->parent()->sortChildren(0, Qt::AscendingOrder);
+    if (file) {
         if (pendingSavedColors.contains(path))
             pendingSavedColors.insert(destination, pendingSavedColors.take(path));
         return;
     }
-    layoutstate::renamedTreePaths(treeState, path, destination);
     QHash<QString, QByteArray> colors;
     for (auto it = pendingSavedColors.cbegin(); it != pendingSavedColors.cend(); ++it)
         colors.insert(documents::renamedPath(it.key(), path, destination), it.value());
     pendingSavedColors = std::move(colors);
-    QHash<QString, QTreeWidgetItem *> nodes;
-    for (auto it = treeNodes.cbegin(); it != treeNodes.cend(); ++it) {
-        const auto next = documents::renamedPath(it.key(), path, destination);
-        auto item = it.value();
-        if (next != it.key()) {
-            item->setData(0, PathRole, next);
-            if (item->data(0, Qt::UserRole).isValid())
-                item->setData(0, Qt::UserRole, next);
-            item->setText(0, QFileInfo(next).fileName());
-            item->setToolTip(0, QDir(root).filePath(next));
-        }
-        nodes.insert(next, item);
-    }
-    treeNodes = std::move(nodes);
 }

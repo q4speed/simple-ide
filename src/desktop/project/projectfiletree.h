@@ -34,6 +34,7 @@ public:
     std::function<void(bool)> historyRequested;
     std::function<void(const QString &)> deleteRequested, copyRequested, pasteRequested;
     std::function<void(const QStringList &, const QString &)> moveRequested;
+    static QStringList selectionPaths(const QList<QTreeWidgetItem *> &items);
     QString draggedFile(const QDropEvent *event) const;
     QMimeData *mimeData(const QList<QTreeWidgetItem *> &items) const override;
 
