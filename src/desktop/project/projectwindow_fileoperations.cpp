@@ -4,48 +4,6 @@
 #include "projectwindow_p.h"
 #include "blamegutter.h"
 
-void ProjectWindow::deleteProjectFile(const QString &path) {
-    if (!ws || path.isEmpty() || nodeDirectory(path))
-        return;
-    const auto owner = ws;
-    const auto revision = pathRevision;
-    const auto absolute = QDir(owner->root).filePath(path);
-    auto modified = [&] {
-        for (auto it = docs.cbegin(); it != docs.cend(); ++it)
-            if (it->path == path && it.key()->code->isModified())
-                return true;
-        return false;
-    };
-    if (modified()) {
-        dialogui::notice(this, "删除文件", "文件有未保存的更改，请先保存或关闭该标签页。\n" + path);
-        return;
-    }
-#ifdef Q_OS_MACOS
-    const auto effect = "文件将移到废纸篓。";
-#else
-    const auto effect = "文件将移到回收站。";
-#endif
-    dialogui::Prompt box(this, "删除文件", "确认删除文件“" + path + "”吗？", effect);
-    box.setObjectName("deleteProjectFileDialog");
-    if (!box.confirmed() || ws != owner || revision != pathRevision || modified())
-        return;
-    const auto error = documents::trashFile(owner->root, path);
-    if (!error.isEmpty()) {
-        message(path + " · " + error, systemmessages::State::Error);
-        dialogui::notice(this, "删除文件", error);
-        return;
-    }
-    ++pathRevision;
-    fileTree->removeFile(path);
-    for (auto editor : docs.keys())
-        if (docs.value(editor).path == path)
-            static_cast<EditorTabs *>(tabs)->closePage(editor);
-    for (auto window : findChildren<QWidget *>())
-        if (window->isWindow() && window->windowFilePath() == absolute)
-            window->close();
-    scan(true);
-}
-
 void ProjectWindow::renameProjectPath(const QString &path) {
     if (!ws || path.isEmpty())
         return;
@@ -96,12 +54,78 @@ void ProjectWindow::renameProjectPath(const QString &path) {
             fail(result.error);
         return;
     }
+    rememberFileAction({FileAction::Rename, "重命名", {{result.path, path}}, {}});
     applyPathChange(path, result.path);
     console->refreshLocalChanges();
     updateMode();
     scan(true);
     if (!result.error.isEmpty())
         fail(result.error);
+}
+
+QStringList ProjectWindow::selectedProjectPaths(const QString &path) const {
+    if (!ws || path.isEmpty()) return {};
+    QStringList paths;
+    const auto target = fileTree->node(path);
+    if (target && target->isSelected()) {
+        for (auto item : tree->selectedItems()) {
+            if (!item->parent()) continue;
+            bool included = false;
+            for (auto parent = item->parent(); parent && parent->parent(); parent = parent->parent())
+                if (parent->isSelected()) { included = true; break; }
+            if (!included)
+                paths << item->data(0, Qt::UserRole + 1).toString();
+        }
+    } else {
+        paths << path;
+    }
+    return paths;
+}
+
+void ProjectWindow::copyProjectItems(const QString &path) {
+    QList<QUrl> urls;
+    for (const auto &relative : selectedProjectPaths(path))
+        urls << QUrl::fromLocalFile(QDir(ws->root).filePath(relative));
+    if (urls.isEmpty()) return;
+    auto mime = new QMimeData;
+    mime->setUrls(urls);
+    QApplication::clipboard()->setMimeData(mime);
+}
+
+void ProjectWindow::pasteProjectItems(const QString &path) {
+    const auto mime = QApplication::clipboard()->mimeData();
+    if (!ws || !mime) return;
+    QStringList files;
+    for (const auto &url : mime->urls()) {
+        if (!url.isLocalFile() || !url.host().isEmpty()) return;
+        files << url.toLocalFile();
+    }
+    if (files.isEmpty()) return;
+    const auto owner = ws;
+    const auto folder = nodeFolder(path);
+    documents::CopyResult result;
+    {
+        // The modal progress loop can dispatch scan timers while the temporary tree is incomplete.
+        QScopedValueRollback<bool> busy(copyingFiles, true);
+        result = background::wait(this, "正在复制文件和文件夹…", [root = owner->root, files, folder](auto cancel) {
+            return documents::copyPaths(root, files, folder, cancel.get());
+        });
+    }
+    if (owner != ws) return;
+    if (!result.copied.isEmpty()) {
+        FileAction undo{FileAction::Remove, "粘贴", {}, {}};
+        for (const auto &item : result.copied)
+            undo.paths.insert(item, {});
+        rememberFileAction(std::move(undo));
+        ++pathRevision;
+        fileTree->revealFolder(folder);
+        console->refreshLocalChanges();
+        scan(true);
+        message(result.copied.size() == 1 ? "已粘贴 " + result.copied.first()
+                                         : QString("已粘贴 %1 项").arg(result.copied.size()));
+    }
+    if (!result.error.isEmpty())
+        dialogui::notice(this, "粘贴", result.error);
 }
 
 void ProjectWindow::moveProjectFiles(const QStringList &paths, const QString &folder) {
@@ -124,6 +148,10 @@ void ProjectWindow::moveProjectFiles(const QStringList &paths, const QString &fo
     for (auto it = result.moved.cbegin(); it != result.moved.cend(); ++it)
         applyPathChange(it.key(), it.value());
     if (!result.moved.isEmpty()) {
+        FileAction undo{FileAction::Move, "移动", {}, {}};
+        for (auto it = result.moved.cbegin(); it != result.moved.cend(); ++it)
+            undo.paths.insert(it.value(), it.key());
+        rememberFileAction(std::move(undo));
         console->refreshLocalChanges();
         updateMode();
         scan(true);

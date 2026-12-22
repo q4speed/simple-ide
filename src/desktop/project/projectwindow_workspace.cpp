@@ -5,7 +5,8 @@
 
 void ProjectWindow::showProjectContext(const QString &path, const QPoint &position) {
     if (auto item = fileTree->node(path))
-        tree->setCurrentItem(item);
+        tree->setCurrentItem(item, 0, item->isSelected() ? QItemSelectionModel::NoUpdate
+                                                       : QItemSelectionModel::ClearAndSelect);
     {
         QScopedValueRollback<std::optional<QString>> scope(contextPath, path);
         updateGitActions();
@@ -26,13 +27,33 @@ QMenu *ProjectWindow::createProjectMenu(const QString &path) {
     if (!directory)
         menu->addAction("打开", this, [this, path] { open(path); });
     add("renamePath");
-    if (!directory) {
+    if (!path.isEmpty()) {
         auto remove = menu->addAction("删除…", this, [this, path] { deleteProjectFile(path); });
         remove->setObjectName("deleteProjectFile");
-        remove->setToolTip("确认后移到系统回收站（Backspace / Delete）");
+        remove->setToolTip("确认后将选中项及全部子目录移到系统回收站（Backspace / Delete）");
         remove->setEnabled(!QFileInfo(QDir(ws->root).filePath(path)).isSymLink());
     }
     add("projectSearch");
+    menu->addSeparator();
+    for (const bool redo : {false, true}) {
+        const auto &stack = redo ? fileRedo : fileUndo;
+        const QString verb = redo ? "重做" : "撤销";
+        auto action = menu->addAction(verb + (stack.isEmpty() ? QString{} : stack.last().label),
+                                      this, [this, redo] { replayFileAction(redo); });
+        action->setEnabled(!stack.isEmpty());
+        action->setShortcut(redo ? QKeySequence::Redo : QKeySequence::Undo);
+        action->setToolTip(verb + "当前项目上一次文件树操作");
+    }
+    menu->addSeparator();
+    auto copy = menu->addAction("复制", this, [this, path] { copyProjectItems(path); });
+    copy->setEnabled(!path.isEmpty());
+    copy->setShortcut(QKeySequence::Copy);
+    copy->setToolTip("复制选中的文件和文件夹，包含所有子目录");
+    auto paste = menu->addAction("粘贴", this, [this, path] { pasteProjectItems(path); });
+    const auto mime = QApplication::clipboard()->mimeData();
+    paste->setEnabled(mime && mime->hasUrls());
+    paste->setShortcut(QKeySequence::Paste);
+    paste->setToolTip(directory ? "粘贴到此目录，同名时保留两份" : "粘贴到文件所在目录，同名时保留两份");
     menu->addSeparator();
     add("copyRelativePath");
     add("copyAbsolutePath");
@@ -156,6 +177,8 @@ void ProjectWindow::openRoot(const QString &requested) {
     projectTitle->setIcon(recentprojects::icon(root));
     projectTitle->setToolTip(root + "\n打开或切换最近项目");
     projectMenu->setCurrentProject(root);
+    fileUndo.clear();
+    fileRedo.clear();
     fileTree->reset(root);
     if (!watcher.directories().isEmpty())
         watcher.removePaths(watcher.directories());
@@ -175,6 +198,8 @@ void ProjectWindow::openRoot(const QString &requested) {
 }
 
 void ProjectWindow::scan(bool urgent) {
+    if (copyingFiles)
+        return;
     if (scanning) {
         if (urgent)
             rescanRequested = true;

@@ -163,6 +163,11 @@ int main(int argc, char **argv) {
                   w.tabs->tabToolTip(w.tabs->indexOf(editor)) == "dest/item.py" &&
                   restoreDraft(draftFile(workspaceRoot, "dest/item.py")).has_value(),
               "preserve unsaved buffer and move draft");
+        QTest::keySequence(tree, QKeySequence::Undo);
+        check(read(root.filePath("folder/nested/item.py")) == "original\n" &&
+              read(root.filePath("TWO.txt")) == "one" && editor->code->text() == draft, "undo move");
+        QTest::keySequence(tree, QKeySequence::Redo);
+        check(read(root.filePath("dest/TWO.txt")) == "one" && editor->code->text() == draft, "redo move");
         click("dest/TWO.txt", Qt::NoModifier);
         drop("");
         check(read(root.filePath("TWO.txt")) == "one", "single file moves to project root");
@@ -191,6 +196,10 @@ int main(int argc, char **argv) {
             check(found, "tree context menu exposes rename command");
         }
         rename("folder", "renamed");
+        QTest::keySequence(tree, QKeySequence::Undo);
+        check(QFile::exists(root.filePath("folder/nested/item.py")), "undo rename");
+        QTest::keySequence(tree, QKeySequence::Redo);
+        check(QFile::exists(root.filePath("renamed/nested/item.py")), "redo rename");
         auto migrated = configs.load();
         check(migrated.configs.size() == 3 && migrated.configs[0].cwd == "renamed/nested" &&
                   migrated.configs[0].options["target"] == "renamed/nested/item.py" &&
@@ -239,13 +248,14 @@ int main(int argc, char **argv) {
               }),
               "tree converges to renamed path after async scan");
         const QString target = "renamed/nested/entry.md";
-        check(!documents::trashFile(workspaceRoot, "renamed").isEmpty() &&
-                  !documents::trashFile(workspaceRoot, "../outside").isEmpty(),
-              "file deletion rejects directories and non-project paths");
+        check(!documents::trashItem(workspaceRoot, ".").isEmpty() &&
+                  !documents::trashItem(workspaceRoot, "..").isEmpty() &&
+                  !documents::trashItem(workspaceRoot, "../outside").isEmpty(),
+              "deletion rejects root and non-project paths");
         std::unique_ptr<QMenu> menu(w.createProjectMenu(target));
         auto remove = menu->findChild<QAction *>("deleteProjectFile");
         check(remove && remove->isEnabled(), "file context menu offers delete");
-        w.tree->setCurrentItem(treeItem(target));
+        w.tree->setCurrentItem(treeItem(target), 0, QItemSelectionModel::ClearAndSelect);
         auto respond = [&](auto trigger, bool accept, bool dirty = false) {
             bool seen = false;
             QTimer timer;

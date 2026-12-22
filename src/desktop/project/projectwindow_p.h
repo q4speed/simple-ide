@@ -85,6 +85,18 @@ class ProjectWindow : public QMainWindow {
     bool canClose();
     bool canRun();
 
+    struct FileAction {
+        enum Kind { Remove, Restore, Move, Rename } kind;
+        QString label;
+        QMap<QString, QString> paths; // project path -> destination or temporary snapshot
+        std::shared_ptr<QTemporaryDir> backup;
+    };
+    QList<FileAction> fileUndo, fileRedo;
+    QStringList selectedProjectPaths(const QString &path) const;
+    void rememberFileAction(FileAction action);
+    void replayFileAction(bool redo);
+    enum class Removal { Delete, UndoPaste };
+    FileAction removeProjectItems(const QStringList &paths, Removal mode);
     void deleteProjectFile(const QString &path);
     bool nodeDirectory(const QString &path) const;
     QString nodeFolder(const QString &path) const;
@@ -95,6 +107,8 @@ class ProjectWindow : public QMainWindow {
     void scan(bool urgent = false);
     void baseline(Editor *e);
     void refreshTreeColors();
+    void copyProjectItems(const QString &path);
+    void pasteProjectItems(const QString &path);
     void moveProjectFiles(const QStringList &paths, const QString &folder);
     QString preparePathChange(const QString &path, const QString &planned);
     void applyPathChange(const QString &path, const QString &destination);
@@ -107,7 +121,7 @@ class ProjectWindow : public QMainWindow {
     QString lastExtensionError;
     QFileSystemWatcher watcher;
     QTimer wake, poll;
-    bool scanning = false, rescanRequested = false;
+    bool scanning = false, rescanRequested = false, copyingFiles = false;
     ProjectFileTree *fileTree;
     quint64 pathRevision = 0;
     std::shared_ptr<std::atomic_bool> scanCancellation = std::make_shared<std::atomic_bool>(false);

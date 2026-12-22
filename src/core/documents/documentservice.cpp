@@ -67,14 +67,15 @@ WriteResult write(const QString &path, const QByteArray &bytes, const DiskVersio
 }
 } // namespace documents
 
-QString documents::trashFile(const QString &root, const QString &relative) {
+QString documents::trashItem(const QString &root, const QString &relative) {
     const auto base = QDir(root).canonicalPath();
-    if (root.isEmpty() || base.isEmpty() || relative.isEmpty() || QDir::isAbsolutePath(relative) ||
+    if (root.isEmpty() || base.isEmpty() || relative.isEmpty() || relative == "." || relative == ".." ||
+        QDir::isAbsolutePath(relative) ||
         QDir::cleanPath(relative) != relative || relative.startsWith("../") ||
         relative.split('/').contains(".git", Qt::CaseInsensitive))
         return "无法删除此路径。";
     const QFileInfo file(QDir(base).filePath(relative));
-    if (!file.isFile() || file.isSymLink() || file.canonicalFilePath() != file.absoluteFilePath())
+    if ((!file.isFile() && !file.isDir()) || file.isSymLink() || file.canonicalFilePath() != file.absoluteFilePath())
         return "文件不存在、是符号链接，或不在当前项目中。";
     if (!QFile::moveToTrash(file.absoluteFilePath()))
         return "无法将文件移到系统回收站，未执行永久删除。";
@@ -132,6 +133,15 @@ documents::RenameResult documents::renamePath(const QString &root, const QString
 }
 
 documents::MoveResult documents::moveFiles(const QString &root, const QStringList &files, const QString &folder) {
+    QMap<QString, QString> plan;
+    for (const auto &path : files) {
+        const auto name = QFileInfo(path).fileName();
+        plan.insert(path, folder.isEmpty() ? name : folder + "/" + name);
+    }
+    return relocateFiles(root, plan);
+}
+
+documents::MoveResult documents::relocateFiles(const QString &root, const QMap<QString, QString> &paths) {
     const auto canonical = QDir(root).canonicalPath();
     const QDir base(canonical);
     const auto valid = [](const QString &path) {
@@ -139,23 +149,23 @@ documents::MoveResult documents::moveFiles(const QString &root, const QStringLis
                QDir::isRelativePath(path) && QDir::cleanPath(path) == path &&
                !path.split('/').contains(".git", Qt::CaseInsensitive);
     };
-    if (root.isEmpty() || canonical.isEmpty() || (!folder.isEmpty() && !valid(folder)))
-        return {{}, "目标目录无效。"};
-    const QFileInfo target(folder.isEmpty() ? canonical : base.filePath(folder));
-    if (!target.isDir() || target.isSymLink() || target.canonicalFilePath() != target.absoluteFilePath())
-        return {{}, "目标目录不存在或经过符号链接。"};
-
+    if (root.isEmpty() || canonical.isEmpty())
+        return {{}, "项目目录无效。"};
     QMap<QString, QString> plan;
     QSet<QString> names;
-    for (const auto &path : files) {
+    for (auto it = paths.cbegin(); it != paths.cend(); ++it) {
+        const auto &path = it.key();
+        const auto &dest = it.value();
         const QFileInfo source(base.filePath(path));
+        const QFileInfo existing(base.filePath(dest));
+        const auto target = existing.absoluteDir();
+        if (!valid(dest) || !target.exists() || target.canonicalPath() != target.absolutePath())
+            return {{}, "目标目录不存在或经过符号链接。"};
         if (!valid(path) || !source.isFile() || source.isSymLink() ||
             source.canonicalFilePath() != source.absoluteFilePath())
             return {{}, "无法移动文件，请检查路径和符号链接。\n" + path};
-        const auto dest = folder.isEmpty() ? source.fileName() : folder + "/" + source.fileName();
         if (dest == path)
             continue;
-        const QFileInfo existing(base.filePath(dest));
         if (names.contains(dest) || existing.exists() || existing.isSymLink())
             return {{}, "目标位置存在同名冲突，未移动任何文件。\n" + dest};
         names.insert(dest);

@@ -71,7 +71,7 @@ target_compile_features(ide_history PUBLIC cxx_std_20)
 target_include_directories(ide_history PUBLIC src/core/history)
 target_link_libraries(ide_history PUBLIC Qt6::Core PRIVATE SQLite3::SQLite3)
 
-add_library(ide_documents src/core/documents/documentservice.cpp)
+add_library(ide_documents src/core/documents/documentservice.cpp src/core/documents/filecopy.cpp)
 target_compile_features(ide_documents PUBLIC cxx_std_20)
 target_include_directories(ide_documents PUBLIC src/core/documents)
 target_link_libraries(ide_documents PUBLIC Qt6::Core)

@@ -8,6 +8,7 @@ class ProjectFileTree final : public QObject {
     explicit ProjectFileTree(QTreeWidget *view);
     void reset(const QString &directory);
     void apply(const Snapshot &next);
+    void revealFolder(const QString &path);
     void removeFile(const QString &path);
     void saved(const QString &path, const QByteArray &bytes);
     void renameTreeItems(const QString &path, const QString &destination);
@@ -22,6 +23,7 @@ class ProjectFileTree final : public QObject {
     QObject *treeState = nullptr;
     QString root;
     Snapshot snapshot;
+    bool reconcilePending = false;
     QHash<QString, QTreeWidgetItem *> treeNodes;
     QHash<QString, QByteArray> pendingSavedColors;
 };
@@ -29,7 +31,8 @@ class ProjectFileTree final : public QObject {
 // Keep root actions anchored to the visible viewport edge, independent of column width.
 class ProjectTree final : public QTreeWidget {
 public:
-    std::function<void(const QString &)> deleteRequested;
+    std::function<void(bool)> historyRequested;
+    std::function<void(const QString &)> deleteRequested, copyRequested, pasteRequested;
     std::function<void(const QStringList &, const QString &)> moveRequested;
     QString draggedFile(const QDropEvent *event) const;
     QMimeData *mimeData(const QList<QTreeWidgetItem *> &items) const override;
@@ -49,13 +52,38 @@ private:
     QTreeWidgetItem *destination(const QDropEvent *) const;
 
 protected:
+    bool event(QEvent *event) override {
+        if (event->type() == QEvent::ShortcutOverride) {
+            auto key = static_cast<QKeyEvent *>(event);
+            if (key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo) ||
+                key->matches(QKeySequence::Copy) || key->matches(QKeySequence::Paste)) {
+                key->accept();
+                return true;
+            }
+        }
+        return QTreeWidget::event(event);
+    }
     void keyPressEvent(QKeyEvent *event) override {
+        if (event->matches(QKeySequence::Undo) || event->matches(QKeySequence::Redo)) {
+            event->accept();
+            if (!event->isAutoRepeat() && historyRequested)
+                historyRequested(event->matches(QKeySequence::Redo));
+            return;
+        }
+        if (event->matches(QKeySequence::Copy) || event->matches(QKeySequence::Paste)) {
+            event->accept();
+            auto item = currentItem();
+            auto &run = event->matches(QKeySequence::Copy) ? copyRequested : pasteRequested;
+            if (run && item && item->isSelected() && !event->isAutoRepeat())
+                run(item->data(0, Qt::UserRole + 1).toString());
+            return;
+        }
         if ((event->key() == Qt::Key_Backspace || event->key() == Qt::Key_Delete) &&
             event->modifiers() == Qt::NoModifier) {
             event->accept();
             auto item = currentItem();
-            if (!event->isAutoRepeat() && item && item->isSelected() && selectedItems().size() == 1 && deleteRequested) {
-                const auto path = item->data(0, Qt::UserRole).toString();
+            if (!event->isAutoRepeat() && item && item->isSelected() && deleteRequested) {
+                const auto path = item->data(0, Qt::UserRole + 1).toString();
                 if (!path.isEmpty())
                     deleteRequested(path);
             }

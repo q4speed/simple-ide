@@ -121,6 +121,7 @@ add_library(ide_project_ui
   src/desktop/project/projectwindow_editorgit.cpp
   src/desktop/project/projectfiletree.cpp
   src/desktop/project/projectwindow_workspace.cpp
+  src/desktop/project/projectwindow_filehistory.cpp
   src/desktop/project/projectwindow_fileoperations.cpp
   src/desktop/project/projectwindow_extensions.cpp
   src/desktop/settings/extensionmanager.cpp

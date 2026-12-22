@@ -159,15 +159,35 @@ void ProjectFileTree::apply(const Snapshot &next) {
             it = pendingSavedColors.erase(it);
         else
             ++it;
-    if (changed || tree->topLevelItemCount() == 0)
+    if (changed || reconcilePending || tree->topLevelItemCount() == 0)
         drawTree();
+    reconcilePending = false;
+}
+
+void ProjectFileTree::revealFolder(const QString &path) {
+    if (auto item = node(path)) {
+        if (snapshot.isIgnored(path)) {
+            item->setData(0, IgnoredLoadedRole, false);
+            populateIgnored(item);
+        }
+        item->setExpanded(true);
+    }
 }
 
 void ProjectFileTree::removeFile(const QString &path) {
+    if (path.isEmpty()) return;
     pendingSavedColors.remove(path);
-    // Ignored folders are loaded on demand and not reconciled by workspace scans.
-    if (auto item = node(path); item && item->data(0, Qt::UserRole).isValid())
-        delete treeNodes.take(path);
+    // Removing a folder invalidates all its loaded descendants, including ignored entries.
+    if (auto item = treeNodes.take(path)) {
+        // A fast undo can restore the same snapshot before the next scan.
+        reconcilePending = true;
+        if (item->childCount()) {
+            const auto prefix = path + "/";
+            treeNodes.removeIf([&](auto it) { return it.key().startsWith(prefix); });
+            pendingSavedColors.removeIf([&](auto it) { return it.key().startsWith(prefix); });
+        }
+        delete item;
+    }
 }
 
 void ProjectFileTree::saved(const QString &path, const QByteArray &bytes) {

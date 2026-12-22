@@ -113,8 +113,10 @@ Snapshot Workspace::scan(std::shared_ptr<std::atomic_bool> cancel) {
                 if (f.isDir()) {
                     static const QSet<QString> skip = {".git",  "node_modules", ".venv", "dist",
                                                        "build", "__pycache__",  ".idea"};
-                    if (!skip.contains(name) && !name.endsWith(".app") && !name.startsWith("build-"))
+                    if (!skip.contains(name) && !name.endsWith(".app") && !name.startsWith("build-")) {
                         dirs << f.absoluteFilePath();
+                        result.directories.insert(QDir(root).relativeFilePath(f.absoluteFilePath()));
+                    }
                 } else
                     paths << QDir(root).relativeFilePath(f.absoluteFilePath());
             }
@@ -256,6 +258,12 @@ Snapshot Workspace::scan(std::shared_ptr<std::atomic_bool> cancel) {
             }
             parent = key;
         }
+    }
+    // Empty directories belong in the tree, never in file history or change lists.
+    if (!repo) {
+        for (const auto &path : result.directories)
+            if (!indexed.contains(path))
+                result.children[path.left(qMax(0, path.lastIndexOf('/')))] << path;
     }
     retainedBytes = cached;
     previous = std::move(next);

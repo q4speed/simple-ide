@@ -277,10 +277,13 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     auto l = new QVBoxLayout(left);
     l->setContentsMargins(0, 0, 0, 0);
     auto projectTree = new ProjectTree;
+    projectTree->historyRequested = [this](bool redo) { replayFileAction(redo); };
     projectTree->deleteRequested = [this](const QString &path) { deleteProjectFile(path); };
     projectTree->moveRequested = [this](const QStringList &paths, const QString &folder) {
         moveProjectFiles(paths, folder);
     };
+    projectTree->copyRequested = [this](const QString &path) { copyProjectItems(path); };
+    projectTree->pasteRequested = [this](const QString &path) { pasteProjectItems(path); };
     tree = projectTree;
     fileTree = new ProjectFileTree(tree);
     tree->setHeaderHidden(true);

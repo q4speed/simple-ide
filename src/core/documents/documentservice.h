@@ -36,6 +36,14 @@ struct MoveResult {
     QString error;
 };
 MoveResult moveFiles(const QString &root, const QStringList &files, const QString &folder);
-QString trashFile(const QString &root, const QString &relative);
+MoveResult relocateFiles(const QString &root, const QMap<QString, QString> &paths);
+struct CopyResult {
+    QStringList copied;
+    QString error;
+};
+// Sources are absolute clipboard paths, the destination is relative to the project.
+CopyResult copyPaths(const QString &root, const QStringList &sources, const QString &folder,
+                     const std::atomic_bool *cancel = nullptr, bool keepBoth = true);
+QString trashItem(const QString &root, const QString &relative);
 RenameResult renamePath(const QString &root, const QString &relative, const QString &name);
 } // namespace documents
