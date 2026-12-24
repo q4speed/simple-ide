@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(SimpleIDE VERSION 0.7.2 LANGUAGES C CXX)
+project(SimpleIDE VERSION 0.8.2 LANGUAGES C CXX)
 
 include(CTest)
 find_package(Qt6 REQUIRED COMPONENTS Widgets Concurrent Network)

@@ -18,6 +18,7 @@ protected:
 public:
     QsciScintilla *code = nullptr;
     std::function<void(QString)> openLocal;
+    std::function<void(QString, QString)> openReference;
     std::function<void(launches::Entry,launches::EntryAction)> runEntry;
     std::function<void()> viewChanged;
     std::function<void(QString)> syntaxDiagnostic;

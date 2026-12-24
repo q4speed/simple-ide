@@ -135,7 +135,8 @@ class ProjectWindow : public QMainWindow {
     Console *console;
     RunController* runController=nullptr;
     CodeNavigation *codeNavigation=nullptr;
-    void openNavigationTarget(navigation::Location);
+    void openNavigationTarget(navigation::Location, const QString &pointer = {});
+    void attachNavigation(Editor *, const QString &path);
     QMenu *extensions;
     QToolButton *viewJson;
     QWidget *previewActions;

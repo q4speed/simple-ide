@@ -2,6 +2,7 @@
 #include "editorpresentation.h"
 #include "common/theme.h"
 #include <QEvent>
+#include <QPainter>
 #include <QTimer>
 #include <Qsci/qscilexer.h>
 #include <Qsci/qscilexercmake.h>
@@ -168,7 +169,39 @@ void lexer(QsciLexer *lex, bool original) {
             : name.contains("function") || name.contains("method")  ? QColor(syntaxColor::blue)
             : name.contains("decorator") || name.contains("escape") ? QColor("#b3ae60")
                                                                     : QColor(foreground);
+        if (qobject_cast<QsciLexerYAML *>(lex)) {
+            if (style == QsciLexerYAML::Identifier)
+                color = QColor(syntaxColor::orange);
+            else if (style == QsciLexerYAML::Reference)
+                color = QColor(syntaxColor::green);
+        }
         lex->setColor(tone(color, original), style);
+    }
+}
+void folding(QsciScintilla *view) {
+    // Margins 0–3 belong to line numbers, changes, breakpoints and run actions.
+    constexpr int margin = 4;
+    if (!qobject_cast<QsciLexerYAML *>(view->lexer())) {
+        if (view->folding() != QsciScintilla::NoFoldStyle) {
+            view->SendScintilla(QsciScintilla::SCI_FOLDALL, QsciScintilla::SC_FOLDACTION_EXPAND);
+            view->setFolding(QsciScintilla::NoFoldStyle, margin);
+        }
+        return;
+    }
+    view->setFolding(QsciScintilla::PlainFoldStyle, margin);
+    view->setFoldMarginColors(paper(false), paper(false));
+    view->setMarginWidth(margin, 17);
+    for (int id : {QsciScintilla::SC_MARKNUM_FOLDER, QsciScintilla::SC_MARKNUM_FOLDEROPEN}) {
+        QImage arrow(12, 12, QImage::Format_ARGB32);
+        arrow.fill(Qt::transparent);
+        QPainter painter(&arrow);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(QColor("#858e9b"), 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.translate(6, 6);
+        if (id == QsciScintilla::SC_MARKNUM_FOLDEROPEN) painter.rotate(90);
+        painter.drawPolyline(QPolygonF{{-2, -4}, {2, 0}, {-2, 4}});
+        painter.end();
+        view->markerDefine(arrow, id);
     }
 }
 void surface(QsciScintilla *view, bool original) {

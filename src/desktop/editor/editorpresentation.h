@@ -16,6 +16,7 @@ QsciLexer *builtinLexer(const QString &ext, QsciScintilla *target);
 QColor paper(bool original);
 QColor tone(QColor, bool original);
 void lexer(QsciLexer *, bool original);
+void folding(QsciScintilla *view);
 void surface(QsciScintilla *, bool original);
 void functions(QsciScintilla *, bool enabled, bool original);
 } // namespace editorpresentation

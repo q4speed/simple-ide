@@ -22,10 +22,14 @@ class Host final : public QWidget {
     void bind(const QString &file);
     void setMode(int value, bool remember = true);
     void changed();
+    void activateLink(int sourceLine);
+    std::function<void(QString, QString)> openReference;
     void applyFont();
     void syncFromSource(double line);
     std::optional<double> sourceLine();
+    std::function<void(const SourceLinks &)> updateLinks;
     std::function<QString()> read;
+    std::function<void(int)> jumpToLine;
     std::function<void(QString)> openLocal;
     std::function<void(bool)> requestSync;
 };

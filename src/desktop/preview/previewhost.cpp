@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "previewhost.h"
 #include "svgpreview.h"
+#include "openapipreview.h"
 #include "editor/markdownpreview.h"
 #include "layout/layoutstate.h"
 
@@ -10,9 +11,11 @@ struct Provider {
     QString id;
     QStringList extensions;
     TextPreview *(*create)();
+    bool (*accepts)(const QString &) = nullptr;
 };
 const Provider *providerFor(const QString &path) {
     static const Provider providers[] = {
+        {"openapi", {"yml", "yaml"}, createOpenApiPreview, isOpenApiYaml},
         {"svg", {"svg"}, createSvgPreview},
         {"markdown", {"md", "markdown", "mdown"}, []() -> TextPreview * { return new MarkdownPane; }},
     };
@@ -37,9 +40,11 @@ Host::Host() : source(new QWidget) {
 void Host::bind(const QString &file) {
     timer.stop();
     path = file;
-    const auto provider = providerFor(path);
+    auto provider = providerFor(path);
+    if (provider && provider->accepts && (!read || !provider->accepts(read()))) provider = nullptr;
     const QString next = provider ? provider->id : QString{};
     if (next != id) {
+        if (viewer && viewer->sourceLinks() && updateLinks) updateLinks({});
         if (split) {
             source->setParent(this);
             viewer = nullptr;
@@ -54,6 +59,8 @@ void Host::bind(const QString &file) {
             return;
         }
         viewer = provider->create();
+        viewer->activateLink = [this](int line) { activateLink(line); };
+        viewer->jumpToLine = [this](int line) { if (!dirty && jumpToLine) jumpToLine(line); };
         viewer->openLocal = [this](QString target) { if (openLocal) openLocal(target); };
         viewer->scrolled = [this] { if (requestSync) requestSync(false); };
         split = new QSplitter;
@@ -79,16 +86,29 @@ void Host::setMode(int value, bool remember) {
     if (mode == 2 && requestSync) requestSync(true);
 }
 
+void Host::activateLink(int sourceLine) {
+    if (dirty || !viewer || !viewer->sourceLinks()) return;
+    const auto &links = *viewer->sourceLinks();
+    if (!links.contains(sourceLine)) return;
+    const auto link = links.value(sourceLine);
+    if (!link.relativePath.isEmpty()) {
+        if (openReference) openReference(link.relativePath, link.pointer);
+    } else if (jumpToLine) {
+        jumpToLine(link.targetLine);
+    }
+}
+
 void Host::changed() {
     if (!viewer) return;
     dirty = true;
-    if (mode) timer.start();
+    if (mode || viewer->sourceLinks()) timer.start();
 }
 
 void Host::refresh() {
-    if (!viewer || !mode || !dirty) return;
+    if (!viewer || (!mode && !viewer->sourceLinks()) || !dirty) return;
     timer.stop();
     viewer->render(path, read());
+    if (auto links = viewer->sourceLinks(); links && updateLinks) updateLinks(*links);
     dirty = false;
     if (mode == 2 && requestSync) requestSync(true);
 }

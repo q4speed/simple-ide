@@ -18,6 +18,55 @@ void scrollToDocumentLine(QsciScintilla *, double);
 // Scintilla retains the line markers for hit testing. Paint each visible run once,
 // including one row beyond either edge so scrolling never creates a false end cap.
 class SourceView final : public QsciScintilla {
+    static constexpr int underline = 23, linkColor = 24;
+    int pressedTarget = -1;
+    bool linked = false, hoveringLink = false;
+    int targetAt(QMouseEvent *event) {
+        if (!linked || event->modifiers() != Qt::NoModifier) return -1;
+        const auto p = event->pos();
+        const auto pos = SendScintilla(SCI_CHARPOSITIONFROMPOINTCLOSE, p.x(), p.y());
+        return pos < 0 ? -1 : int(SendScintilla(SCI_INDICATORVALUEAT, underline, pos)) - 1;
+    }
+    void mouseMoveEvent(QMouseEvent *event) override {
+        if (hoveringLink) viewport()->setCursor(Qt::IBeamCursor);
+        QsciScintilla::mouseMoveEvent(event);
+        hoveringLink = !event->buttons() && targetAt(event) >= 0;
+        if (hoveringLink) viewport()->setCursor(Qt::PointingHandCursor);
+    }
+    void mousePressEvent(QMouseEvent *event) override {
+        pressedTarget = event->button() == Qt::LeftButton ? targetAt(event) : -1;
+        QsciScintilla::mousePressEvent(event);
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        QsciScintilla::mouseReleaseEvent(event);
+        const int target = pressedTarget;
+        pressedTarget = -1;
+        if (target >= 0 && !hasSelectedText() && targetAt(event) == target && jump)
+            jump(target);
+    }
+  public:
+    std::function<void(int)> jump;
+    SourceView() {
+        indicatorDefine(PlainIndicator, underline);
+        indicatorDefine(TextColorIndicator, linkColor);
+        for (int id : {underline, linkColor}) setIndicatorForegroundColor(QColor("#70bc80"), id);
+    }
+    void setLinks(const previews::SourceLinks &links) {
+        if (!linked && links.isEmpty()) return;
+        linked = !links.isEmpty();
+        pressedTarget = -1;
+        for (int id : {underline, linkColor}) {
+            SendScintilla(SCI_SETINDICATORCURRENT, id);
+            SendScintilla(SCI_INDICATORCLEARRANGE, 0, length());
+            for (auto it = links.cbegin(); it != links.cend(); ++it) {
+                const int start = positionFromLineIndex(it.key(), 0) + it->startByte;
+                SendScintilla(SCI_SETINDICATORVALUE, it.key() + 1);
+                SendScintilla(SCI_INDICATORFILLRANGE, start, it->byteCount);
+            }
+        }
+        SendScintilla(SCI_SETINDICATORVALUE, 1);
+    }
+  private:
     void paintEvent(QPaintEvent *event) override {
         QsciScintilla::paintEvent(event);
         const int x = marginWidth(0);
@@ -62,6 +111,13 @@ Editor::Editor() {
     preview = new previews::Host;
     outer->addWidget(preview, 1);
     preview->read = [this] { return code->text(); };
+    preview->jumpToLine = [this](int line) {
+        if (previewMode() == 1) setPreviewMode(2, false);
+        code->ensureLineVisible(line);
+        code->setCursorPosition(line, 0);
+        code->SendScintilla(QsciScintilla::SCI_SCROLLCARET);
+        code->setFocus();
+    };
     preview->openLocal = [this](QString path) { if (openLocal) openLocal(path); };
     preview->requestSync = [this](bool source) {
         requestScrollSync(source ? ScrollSource::Current : ScrollSource::Preview);
@@ -134,6 +190,12 @@ Editor::Editor() {
     leftCode->hide();
     auto view = new SourceView;
     code = view;
+    view->jump = [this](int line) { preview->activateLink(line); };
+    preview->openReference = [this](QString file, QString pointer) {
+        if (openReference) openReference(file, pointer);
+    };
+    preview->updateLinks = [view](const previews::SourceLinks &links) { view->setLinks(links); };
+    connect(view, &QsciScintilla::textChanged, view, [view] { view->setLinks({}); });
     for (auto pane : {code, leftCode, originalView}) {
         pane->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         pane->SendScintilla(QsciScintilla::SCI_SETHSCROLLBAR, 1);
@@ -313,6 +375,7 @@ void Editor::configureSyntax(QsciScintilla* target,const QString& path,bool orig
         target->setFont(font);
     }
     editorpresentation::surface(target, original);
+    if (!original) editorpresentation::folding(target);
     const bool cpp = definition.lexer == "cpp" && !definition.grammar;
     editorpresentation::functions(target, cpp, original);
     if (original) editorpresentation::functions(originalView, cpp, true);

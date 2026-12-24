@@ -361,6 +361,12 @@ else()
 endif()
 set_tests_properties(shell_python_source_entries PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 40)
 
+add_executable(openapi_navigation_test tests/navigation/OpenApiNavigationTest.cpp)
+set_target_properties(openapi_navigation_test PROPERTIES AUTOMOC ON)
+target_link_libraries(openapi_navigation_test PRIVATE ide_project_ui Qt6::Test)
+add_test(NAME openapi_navigation COMMAND openapi_navigation_test)
+set_tests_properties(openapi_navigation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+
 add_executable(editor_presentation_test tests/editor/EditorPresentationTest.cpp)
 target_link_libraries(editor_presentation_test PRIVATE ide_editor Qt6::Test)
 add_test(NAME editor_readability_and_call_accents COMMAND editor_presentation_test)

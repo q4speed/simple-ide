@@ -5,6 +5,7 @@
 #include "commitmodel.h"
 #include "projectwindow_p.h"
 #include "preview/jsontab.h"
+#include "preview/openapipreview.h"
 #include "terminal/terminalview.h"
 bool ProjectWindow::confirmProjectClose() {
     if (!canClose())
@@ -167,7 +168,7 @@ void ProjectWindow::open(const QString &path) {
     e->load(ws->root + "/" + path, decoded.text, deleted || !decoded.format.utf8);
     if (!deleted && decoded.format.utf8) {
         attachEditorGit(e);
-        codeNavigation->attach(e, QDir::cleanPath(abs));
+        attachNavigation(e, QDir::cleanPath(abs));
     }
     tabs->setCurrentIndex(tabs->addTab(e, projectIcon(path, false), QFileInfo(path).fileName()));
     e->applyShortcuts();
@@ -539,7 +540,16 @@ void ProjectWindow::reloadDocument(Editor *editor, bool baselineChanged) {
         });
 }
 
-void ProjectWindow::openNavigationTarget(navigation::Location location) {
+void ProjectWindow::attachNavigation(Editor *editor, const QString &path) {
+    codeNavigation->attach(editor, path);
+    editor->openReference = [this, editor](QString relative, QString pointer) {
+        const QFileInfo source(editor->property("navigationPath").toString());
+        const auto file = QDir::cleanPath(source.absoluteDir().filePath(relative));
+        openNavigationTarget({file}, pointer);
+    };
+}
+
+void ProjectWindow::openNavigationTarget(navigation::Location location, const QString &pointer) {
     const auto path = QDir::cleanPath(location.path);
     if (!QFileInfo(path).isFile()) {
         message("跳转目标已不存在：" + path);
@@ -572,7 +582,7 @@ void ProjectWindow::openNavigationTarget(navigation::Location location) {
                 return;
             for (int i = 0; i < tabs->count(); ++i)
                 if (tabs->widget(i)->property("navigationPath").toString() == path) {
-                    openNavigationTarget(location);
+                    openNavigationTarget(location, pointer);
                     return;
                 }
             const auto &disk = *read;
@@ -583,7 +593,7 @@ void ProjectWindow::openNavigationTarget(navigation::Location location) {
             auto decoded = documents::decode(disk.bytes);
             target = new Editor;
             target->load(path, decoded.text, true);
-            codeNavigation->attach(target, path);
+            attachNavigation(target, path);
             int index =
                 tabs->addTab(target, projectIcon(path, false), QFileInfo(path).fileName() + " · 只读");
             tabs->setTabToolTip(index, path);
@@ -593,6 +603,19 @@ void ProjectWindow::openNavigationTarget(navigation::Location location) {
         return;
     tabs->setCurrentWidget(target);
     auto view = target->code;
+    if (!pointer.isEmpty()) {
+        if (view->length() > 2 * 1024 * 1024 || view->lines() > 50000) {
+            message("文件过大，无法定位引用。", systemmessages::State::Warning);
+            return;
+        }
+        location.line = previews::yamlPointerLine(view->text(), pointer);
+        if (location.line < 0) {
+            message("未找到引用 " + QFileInfo(path).fileName() + pointer, systemmessages::State::Warning);
+            return;
+        }
+        if (target->previewMode() == 1) target->setPreviewMode(2, false);
+        view->ensureLineVisible(location.line);
+    }
     int line = qBound(0, location.line, view->lines() - 1);
     auto text = view->text(line);
     int pos = view->SendScintilla(QsciScintilla::SCI_POSITIONFROMLINE, line) +
