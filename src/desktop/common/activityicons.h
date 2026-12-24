@@ -2,7 +2,7 @@
 #pragma once
 #include <QtWidgets>
 #include "theme.h"
-enum class Activity { Files, History, Run, Settings, Split, ExpandAll, CollapseAll, Source, Preview, Branch, Refresh, CommitMessage, Debug, Stop, Continue, StepOver, Clear, Terminal, Json, NewSession, Count };
+enum class Activity { Files, History, Run, Settings, Split, LocateFile, ExpandAll, CollapseAll, Source, Preview, Branch, Refresh, CommitMessage, Debug, Stop, Continue, StepOver, Clear, Terminal, Json, NewSession, Count };
 inline QIcon activityIcon(Activity kind) {
     static const QHash<Activity, QIcon> icons{
         {Activity::Files, QIcon(":/icons/actions/files.svg")},
@@ -10,6 +10,7 @@ inline QIcon activityIcon(Activity kind) {
         {Activity::Run, QIcon(":/icons/actions/run.svg")},
         {Activity::Settings, QIcon(":/icons/actions/settings.svg")},
         {Activity::Split, QIcon(":/icons/actions/split.svg")},
+        {Activity::LocateFile, QIcon(":/icons/actions/locate-file.svg")},
         {Activity::ExpandAll, QIcon(":/icons/actions/expand-all.svg")},
         {Activity::CollapseAll, QIcon(":/icons/actions/collapse-all.svg")},
         {Activity::Source, QIcon(":/icons/actions/source.svg")},

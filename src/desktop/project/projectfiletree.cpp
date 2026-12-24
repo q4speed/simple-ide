@@ -9,8 +9,19 @@
 
 namespace {
 constexpr int PathRole = Qt::UserRole + 1;
+constexpr int IgnoredLoadingRole = Qt::UserRole + 6;
 constexpr int IgnoredLoadedRole = Qt::UserRole + 3;
 constexpr int TrackedLoadedRole = Qt::UserRole + 5;
+struct IgnoredEntries {
+    QFileInfoList children;
+    QSet<QString> expandable;
+};
+
+void setLazyIndicator(QTreeWidgetItem *item, bool expandable) {
+    item->setChildIndicatorPolicy(expandable ? QTreeWidgetItem::ShowIndicator
+                                             : QTreeWidgetItem::DontShowIndicatorWhenChildless);
+}
+
 class FileDrag final : public QMimeData {
   public:
     const ProjectTree *source;
@@ -47,6 +58,21 @@ QMimeData *ProjectTree::mimeData(const QList<QTreeWidgetItem *> &items) const {
     data->paths = selectionPaths(items);
     data->singleFile = items.size() == 1 && items.first()->data(0, Qt::UserRole).isValid();
     return data->paths.isEmpty() ? nullptr : data.release();
+}
+
+void ProjectTree::mouseDoubleClickEvent(QMouseEvent *event) {
+    // Qt delivers the second press as a double click. Keep arrow clicks independent.
+    const auto pos = event->position().toPoint();
+    const auto index = indexAt(pos);
+    if (event->button() == Qt::LeftButton && index.isValid() && model()->hasChildren(index)) {
+        const auto rect = visualRect(index);
+        const int distance = isRightToLeft() ? pos.x() - rect.right() : rect.left() - pos.x();
+        if (distance > 0 && distance <= indentation()) {
+            QTreeWidget::mousePressEvent(event);
+            return;
+        }
+    }
+    QTreeWidget::mouseDoubleClickEvent(event);
 }
 
 void ProjectTree::startDrag(Qt::DropActions) {
@@ -162,6 +188,7 @@ ProjectFileTree::ProjectFileTree(QTreeWidget *view) : QObject(view), tree(view) 
 }
 
 void ProjectFileTree::reset(const QString &directory) {
+    cancelSelection();
     root = directory;
     snapshot = {};
     pendingSavedColors.clear();
@@ -173,8 +200,9 @@ void ProjectFileTree::reset(const QString &directory) {
 }
 
 void ProjectFileTree::apply(const Snapshot &next) {
+    const bool firstScan = !node("");
     const bool changed = next.ignored != snapshot.ignored || next.directories != snapshot.directories ||
-                         next.children != snapshot.children;
+                         next.children != snapshot.children || next.expandableIgnored != snapshot.expandableIgnored;
     snapshot = next;
     for (auto it = pendingSavedColors.begin(); it != pendingSavedColors.end();)
         if (snapshot.revisions.value(it.key()) == it.value())
@@ -184,6 +212,37 @@ void ProjectFileTree::apply(const Snapshot &next) {
     if (changed || reconcilePending || tree->topLevelItemCount() == 0)
         drawTree();
     reconcilePending = false;
+    if (firstScan) continueSelection();
+}
+
+void ProjectFileTree::selectFile(const QString &path) {
+    pendingSelection = path;
+    continueSelection();
+}
+
+void ProjectFileTree::continueSelection() {
+    if (pendingSelection.isEmpty() || !node("")) return;
+    QString parent;
+    for (const auto &part : pendingSelection.split('/')) {
+        auto folder = node(parent);
+        if (!folder || folder->data(0, Qt::UserRole).isValid()) break;
+        const auto child = parent.isEmpty() ? part : parent + "/" + part;
+        folder->setExpanded(true);
+        auto item = node(child);
+        if (!item && folder->data(0, IgnoredLoadingRole).toBool())
+            return; // Continue when the asynchronous directory listing arrives.
+        if (!item) break;
+        if (child == pendingSelection && item->data(0, Qt::UserRole).isValid()) {
+            cancelSelection();
+            tree->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect);
+            tree->scrollToItem(item, QAbstractItemView::PositionAtCenter);
+            tree->setFocus(Qt::OtherFocusReason);
+            return;
+        }
+        parent = child;
+    }
+    cancelSelection();
+    if (selectionFailed) selectionFailed();
 }
 
 void ProjectFileTree::revealFolder(const QString &path) {
@@ -228,29 +287,35 @@ void ProjectFileTree::populateIgnored(QTreeWidgetItem *item) {
     if (item->data(0, IgnoredLoadedRole).toBool())
         return;
     item->setData(0, IgnoredLoadedRole, true);
+    item->setData(0, IgnoredLoadingRole, true);
     auto path = item->data(0, PathRole).toString();
     const QPersistentModelIndex index(tree->indexFromItem(item));
     tasks::read(
         this,
         [abs = QDir(root).filePath(path)] {
+            IgnoredEntries entries;
             if (QFileInfo(abs).isSymLink())
-                return QFileInfoList{};
-            auto entries = QDir(abs).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden,
-                                                   QDir::DirsFirst | QDir::Name);
-            entries.removeIf(projecttree::hidden);
+                return entries;
+            entries.children = QDir(abs).entryInfoList(
+                QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden, QDir::DirsFirst | QDir::Name);
+            entries.children.removeIf(projecttree::hidden);
+            for (const auto &child : std::as_const(entries.children))
+                if (child.isDir() && projecttree::hasVisibleChildren(child))
+                    entries.expandable.insert(child.fileName());
             return entries;
         },
-        [this, index, path](const QFileInfoList &children) {
+        [this, index, path](const IgnoredEntries &entries) {
             if (!index.isValid())
                 return;
             auto target = tree->itemFromIndex(index);
+            target->setData(0, IgnoredLoadingRole, false);
             if (target->data(0, PathRole).toString() != path) {
                 target->setData(0, IgnoredLoadedRole, false);
                 if (target->isExpanded())
                     populateIgnored(target);
                 return;
             }
-            for (const auto &child : children) {
+            for (const auto &child : entries.children) {
                 auto relative = path + "/" + child.fileName();
                 if (treeNodes.contains(relative))
                     continue;
@@ -263,13 +328,14 @@ void ProjectFileTree::populateIgnored(QTreeWidgetItem *item) {
                 node->setForeground(0, QColor(theme::gitIgnored));
                 node->setToolTip(0, "Git 已忽略 · " + relative);
                 if (directory)
-                    node->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
+                    setLazyIndicator(node, entries.expandable.contains(child.fileName()));
                 else
                     node->setData(0, Qt::UserRole, relative);
             }
             target->sortChildren(0, Qt::AscendingOrder);
-            if (children.isEmpty())
-                target->setChildIndicatorPolicy(QTreeWidgetItem::DontShowIndicatorWhenChildless);
+            target->setChildIndicatorPolicy(QTreeWidgetItem::DontShowIndicatorWhenChildless);
+            if (pendingSelection.startsWith(path + "/"))
+                continueSelection();
         });
 }
 
@@ -288,7 +354,7 @@ void ProjectFileTree::populateTracked(QTreeWidgetItem *item) {
         child->setIcon(0, projectIcon(path, directory));
         treeNodes.insert(path, child);
         if (directory)
-            child->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
+            setLazyIndicator(child, !snapshot.children.value(path).isEmpty() || snapshot.expandableIgnored.contains(path));
         else
             child->setData(0, Qt::UserRole, path);
         child->setForeground(0, snapshot.isIgnored(path)
@@ -300,6 +366,7 @@ void ProjectFileTree::populateTracked(QTreeWidgetItem *item) {
                                                                      : snapshot.changes.value(path, ' '))));
     }
     item->sortChildren(0, Qt::AscendingOrder);
+    item->setChildIndicatorPolicy(QTreeWidgetItem::DontShowIndicatorWhenChildless);
 }
 
 void ProjectFileTree::drawTree() {
@@ -312,9 +379,23 @@ void ProjectFileTree::drawTree() {
         };
         auto reconcile = [&](auto &&self, QTreeWidgetItem *parent) -> void {
             auto folder = parent->data(0, PathRole).toString();
-            if (snapshot.isIgnored(folder) || !parent->data(0, TrackedLoadedRole).toBool())
+            if (snapshot.isIgnored(folder)) {
+                if (!parent->childCount() && !parent->data(0, IgnoredLoadingRole).toBool()) {
+                    const bool expandable = snapshot.expandableIgnored.contains(folder);
+                    setLazyIndicator(parent, expandable);
+                    if (expandable) {
+                        parent->setData(0, IgnoredLoadedRole, false);
+                        if (parent->isExpanded())
+                            populateIgnored(parent);
+                    }
+                }
                 return;
+            }
             auto paths = snapshot.children.value(folder);
+            if (!parent->data(0, TrackedLoadedRole).toBool()) {
+                setLazyIndicator(parent, !paths.isEmpty());
+                return;
+            }
             QSet<QString> desired(paths.begin(), paths.end());
             bool changed = false;
             for (int n = parent->childCount() - 1; n >= 0; --n) {

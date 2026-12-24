@@ -99,29 +99,41 @@ Snapshot Workspace::scan(std::shared_ptr<std::atomic_bool> cancel) {
             result.gitAdded.insert(path);
             result.untracked.insert(path);
         }
-    } else {
-        QList<QString> dirs{root};
-        while (!dirs.isEmpty()) {
-            if (stopped()) {
-                result.canceled = true;
-                return result;
+    }
+
+    // Git lists files, not empty directories. Walk directories separately while
+    // leaving ignored subtrees to the project tree's on-demand loader.
+    const QDir base(root);
+    const auto filters = (repo ? QDir::Dirs : QDir::AllEntries) | QDir::Hidden |
+                         QDir::NoDotAndDotDot | QDir::NoSymLinks;
+    QList<QString> dirs{root};
+    while (!dirs.isEmpty()) {
+        if (stopped()) {
+            result.canceled = true;
+            return result;
+        }
+        const QDir dir(dirs.takeLast());
+        for (const auto &entry : dir.entryInfoList(filters, QDir::NoSort)) {
+            if (entry.isSymLink() || entry.isJunction())
+                continue;
+            const auto path = base.relativeFilePath(entry.absoluteFilePath());
+            if (!entry.isDir()) {
+                paths << path;
+                continue;
             }
-            QDir dir(dirs.takeLast());
-            for (const auto &f :
-                 dir.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot, QDir::NoSort)) {
-                if (f.isSymLink())
+            const auto name = entry.fileName();
+            if (name == ".git" || result.ignored.contains(path))
+                continue;
+            if (repo) {
+                if (projecttree::hidden(entry) || QFileInfo::exists(entry.filePath() + "/.git"))
+                    continue; // Keep nested repositories and submodules opaque.
+            } else {
+                static const QSet<QString> skip = {"node_modules", ".venv", "dist", "build", "__pycache__"};
+                if (skip.contains(name) || name.endsWith(".app") || name.startsWith("build-"))
                     continue;
-                auto name = f.fileName();
-                if (f.isDir()) {
-                    static const QSet<QString> skip = {".git",  "node_modules", ".venv", "dist",
-                                                       "build", "__pycache__"};
-                    if (!skip.contains(name) && !name.endsWith(".app") && !name.startsWith("build-")) {
-                        dirs << f.absoluteFilePath();
-                        result.directories.insert(QDir(root).relativeFilePath(f.absoluteFilePath()));
-                    }
-                } else
-                    paths << QDir(root).relativeFilePath(f.absoluteFilePath());
             }
+            result.directories.insert(path);
+            dirs << entry.absoluteFilePath();
         }
     }
     paths.removeDuplicates();
@@ -246,6 +258,9 @@ Snapshot Workspace::scan(std::shared_ptr<std::atomic_bool> cancel) {
         if (hidden.contains(path) || (checkDisk && projecttree::hidden(QFileInfo(QDir(root).filePath(path)))))
             return;
         result.children[parent] << path;
+        if (result.ignored.contains(path) && result.directories.contains(path) &&
+            projecttree::hasVisibleChildren(QFileInfo(QDir(root).filePath(path))))
+            result.expandableIgnored.insert(path);
     };
     for (const auto &path : result.paths) {
         auto parts = path.split('/');
@@ -270,11 +285,9 @@ Snapshot Workspace::scan(std::shared_ptr<std::atomic_bool> cancel) {
         }
     }
     // Empty directories belong in the tree, never in file history or change lists.
-    if (!repo) {
-        for (const auto &path : result.directories)
-            if (!indexed.contains(path))
-                addChild(path.left(qMax(0, path.lastIndexOf('/'))), path, true);
-    }
+    for (const auto &path : result.directories)
+        if (!indexed.contains(path))
+            addChild(path.left(qMax(0, path.lastIndexOf('/'))), path, true);
     retainedBytes = cached;
     previous = std::move(next);
     initialized = true;

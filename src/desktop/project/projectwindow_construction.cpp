@@ -286,7 +286,14 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     projectTree->pasteRequested = [this](const QString &path) { pasteProjectItems(path); };
     tree = projectTree;
     fileTree = new ProjectFileTree(tree);
-    tree->setHeaderHidden(true);
+    fileTree->selectionFailed = [this] {
+        statusBar()->showMessage("当前文件未显示在项目树中。", 3500);
+    };
+    connect(projectTree->locateFile, &QToolButton::clicked, this, [this] {
+        const auto it = docs.constFind(active());
+        if (it != docs.cend())
+            fileTree->selectFile(it->path);
+    });
     tree->setFrameShape(QFrame::NoFrame);
     tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     tree->setIndentation(18);
@@ -544,6 +551,7 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
         }
     };
     connect(tabs, &QTabWidget::currentChanged, this, [this] {
+        fileTree->cancelSelection();
         treeTargetPreferred = false;
         updateMode();
     });

@@ -9,7 +9,7 @@ struct Snapshot {
     QHash<QString, char> changes, directoryChanges;
     QHash<QString, QStringList> children;
     bool canceled = false;
-    QSet<QString> ignored, directories;
+    QSet<QString> ignored, directories, expandableIgnored;
     bool isIgnored(QString path) const {
         while (!path.isEmpty()) {
             if (ignored.contains(path))

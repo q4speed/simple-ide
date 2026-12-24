@@ -44,10 +44,12 @@ int main(int argc, char **argv) {
     QDir(ignoredRoot.path()).mkdir("cache");
     writeFile(ignoredRoot.filePath(".gitignore"),"cache/\n*.log\n");
     writeFile(ignoredRoot.filePath("cache/deep.txt"),"ignored");
+    check(QDir(ignoredRoot.path()).mkpath("cache/private/empty"), "ignored folder fixture");
     writeFile(ignoredRoot.filePath("debug.log"),"ignored");
     Workspace ignoredWorkspace(ignoredRoot.path(),ignoredStorage.path());
     auto ignored=ignoredWorkspace.scan();
     check(ignored.ignored.contains("cache")&&ignored.directories.contains("cache"),"ignored directory listed");
+    check(!ignored.directories.contains("cache/private"), "ignored children stay lazy");
     check(ignored.isIgnored("cache/deep.txt")&&ignored.isIgnored("debug.log"),"ignored rules propagated");
     check(!ignored.paths.contains("cache/deep.txt")&&!ignored.changes.contains("debug.log"),"ignored directory stays shallow");
     writeFile(ignoredRoot.filePath("debug.log"),"updated");
@@ -70,6 +72,19 @@ int main(int argc, char **argv) {
                   tree.changes.value("apps/desktop/main.cpp") == 'D',
               "only current directories appear before and after staging a move");
     }
+    check(QDir(moved.path()).rename("src/desktop/main.cpp", "main.cpp"), "move last file out");
+    for (bool staged : {false, true}) {
+        if (staged)
+            git(moved.path(), {"add", "-A"});
+        Workspace reopened(moved.path(), movedStorage.path());
+        const auto tree = reopened.scan();
+        check(tree.children.value("").contains("src") && tree.children.value("src").contains("src/desktop") &&
+                  tree.directories.contains("src/desktop") && tree.children.value("src/desktop").isEmpty() &&
+                  !tree.paths.contains("src/desktop") && !tree.changes.contains("src/desktop"),
+              "empty directories survive moving the last file before and after staging");
+    }
+    check(QDir(moved.path()).rmdir("src/desktop") && QDir(moved.path()).rmdir("src"), "remove empty folders");
+    check(!reorganized.scan().children.value("").contains("src"), "deleted directories stay removed");
     const QString path = dir.filePath("example.py");
     writeFile(path, "original\n");
     git(dir.path(), {"init", "-q"});

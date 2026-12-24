@@ -23,6 +23,11 @@ QTreeWidgetItem *node(ProjectWindow &window, const QString &path) {
             return *it;
     return nullptr;
 }
+bool expandable(ProjectWindow &w, const QString &path) {
+    auto item = node(w, path);
+    check(item != nullptr, "directory exists");
+    return w.tree->model()->hasChildren(w.tree->indexFromItem(item));
+}
 void write(const QString &root, const QString &path, QByteArray bytes = "fixture\n") {
     auto absolute = QDir(root).filePath(path);
     QDir().mkpath(QFileInfo(absolute).absolutePath());
@@ -45,6 +50,7 @@ int main(int argc, char **argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                        argc > 2 ? QString::fromLocal8Bit(argv[2]) : config.path());
+    workbench::applyStyle(app);
     try {
         if (argc > 3 && QString(argv[1]) == "--probe") {
             ProjectWindow w(QString::fromLocal8Bit(argv[3]));
@@ -65,6 +71,7 @@ int main(int argc, char **argv) {
             tree.reset(fixture.path());
             Snapshot state;
             state.directories = state.ignored = {"old", "other"};
+            state.expandableIgnored = state.ignored;
             state.children[""] = {"old", "other"};
             tree.apply(state);
             tree.node("")->setExpanded(true);
@@ -75,6 +82,44 @@ int main(int argc, char **argv) {
             check(await([&] { return tree.node("new/a.txt") && tree.node("other/b.txt"); }),
                   "renamed folder retries while independent folder still loads");
             check(!tree.node("old/a.txt"), "stale paths never enter tree");
+        }
+        {
+            QTemporaryDir project;
+            write(project.path(), ".gitignore", "cache/\n");
+            write(project.path(), "cache/deep/data.txt");
+            write(project.path(), "src/nested/data.txt");
+            for (int i = 0; i < 80; ++i)
+                write(project.path(), QString("tests/%1.cpp").arg(i));
+            check(gitprocess::execute(project.path(), {"init"}).code == 0, "locate fixture");
+            ProjectWindow w(project.path());
+            loaded(w);
+            auto locate = w.tree->findChild<QToolButton *>("locateCurrentFile");
+            check(locate && locate->isVisible() && !locate->isEnabled(), "locate disabled without document");
+            w.open("src/nested/data.txt");
+            check(locate->isEnabled() && !node(w, "src")->isExpanded(), "locate is opt-in");
+            node(w, "tests")->setExpanded(true);
+            w.tree->setCurrentItem(node(w, "tests/79.cpp"));
+            w.tree->scrollToBottom();
+            QTest::qWait(30);
+            check(locate->isVisible() && w.tree->verticalScrollBar()->value() > 0, "toolbar stays visible");
+            QTest::mouseClick(locate, Qt::LeftButton);
+            auto selected = [&](const QString &path) {
+                auto item = node(w, path);
+                return item && w.tree->currentItem() == item && w.tree->selectedItems().size() == 1 &&
+                       item->isSelected() && w.tree->viewport()->rect().intersects(w.tree->visualItemRect(item));
+            };
+            check(await([&] { return selected("src/nested/data.txt"); }) && node(w, "tests")->isExpanded(),
+                  "locate reveals tracked path without collapsing siblings");
+            if (argc == 2) w.tree->grab().save(QString::fromLocal8Bit(argv[1]));
+            w.open("cache/deep/data.txt");
+            node(w, "")->setExpanded(false);
+            locate->click();
+            w.tabs->setCurrentIndex(0);
+            check(await([&] { return node(w, "cache/deep") != nullptr; }) &&
+                  w.tree->currentItem() != node(w, "cache/deep/data.txt"), "tab change cancels pending selection");
+            w.tabs->setCurrentIndex(1);
+            locate->click();
+            check(await([&] { return selected("cache/deep/data.txt"); }), "locate waits for ignored children");
         }
         for (const auto &root : {a.path(), b.path()}) {
             write(root, "src/nested/a.cpp");
@@ -89,7 +134,9 @@ int main(int argc, char **argv) {
         check(::chflags(QFile::encodeName(a.filePath("hidden-by-flag")).constData(), UF_HIDDEN) == 0,
               "set macOS hidden flag");
 #endif
-        write(a.path(), ".gitignore", ".idea/\n");
+        write(a.path(), ".gitignore", ".idea/\nempty-ignore/\n");
+        write(a.path(), "empty-ignore/.DS_Store");
+        write(a.path(), ".idea/empty/.gitkeep");
         write(a.path(), ".idea/.DS_Store");
         write(a.path(), ".idea/.nested/data");
         check(gitprocess::execute(a.path(), {"init"}).code == 0, "git fixture");
@@ -99,6 +146,7 @@ int main(int argc, char **argv) {
             check(node(w, ".agents") && node(w, ".idea"), "show project configuration directories");
             node(w, "src")->setExpanded(true);
             check(node(w, "src/placeholder"), "parent of hidden file remains visible");
+            check(!expandable(w, "src/placeholder") && expandable(w, "src/nested"), "visible children only");
             node(w, "src/placeholder")->setExpanded(true);
             check(!node(w, "src/placeholder/.gitkeep"), "hide placeholder");
             node(w, "src")->setExpanded(false);
@@ -109,6 +157,17 @@ int main(int argc, char **argv) {
             check(node(w, "")->isExpanded() && !node(w, "src")->isExpanded() &&
                       !node(w, "tests")->isExpanded(),
                   "first open expands only project root");
+            check(!expandable(w, "empty-ignore") && expandable(w, ".idea"), "ignored root indicators");
+            auto src = node(w, "src");
+            auto rect = w.tree->visualItemRect(src);
+            QPoint arrow(rect.left() - w.tree->indentation() / 2, rect.center().y());
+            for (int i = 0; i < 3; ++i) {
+                QTest::mouseClick(w.tree->viewport(), Qt::LeftButton, Qt::NoModifier, arrow);
+                check(src->isExpanded(), "arrow press expands");
+                QTest::mouseDClick(w.tree->viewport(), Qt::LeftButton, Qt::NoModifier, arrow);
+                QTest::mouseRelease(w.tree->viewport(), Qt::LeftButton, Qt::NoModifier, arrow);
+                check(!src->isExpanded(), "rapid second arrow press collapses");
+            }
             checkVisibility(w);
 #ifdef Q_OS_MACOS
             check(!node(w, "hidden-by-flag"), "honor the macOS hidden flag");
@@ -117,6 +176,7 @@ int main(int argc, char **argv) {
             node(w, "src/nested")->setExpanded(true);
             node(w, ".idea")->setExpanded(true);
             check(await([&] { return node(w, ".idea/deep"); }), "ignored children load");
+            check(!expandable(w, ".idea/empty") && expandable(w, ".idea/deep"), "ignored child indicators");
             check(!node(w, ".idea/.DS_Store") && node(w, ".idea/.nested") && node(w, ".gitignore"),
                   "same visibility rules inside ignored folders");
             node(w, ".idea/deep")->setExpanded(true);

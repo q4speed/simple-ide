@@ -204,11 +204,20 @@ int main(int argc, char **argv) {
               read(root.filePath("TWO.txt")) == "one" && editor->code->text() == draft, "undo move");
         QTest::keySequence(tree, QKeySequence::Redo);
         check(read(root.filePath("dest/TWO.txt")) == "one" && editor->code->text() == draft, "redo move");
+        // Wait for a disk scan after the move, not just the immediate UI reparenting.
+        put(root.filePath("scan-marker.txt"), "scan");
+        check(await([&] { return treeItem("scan-marker.txt") != nullptr; }), "post-move scan");
+        auto nestedExpandable = [&] {
+            return w.tree->model()->hasChildren(w.tree->indexFromItem(treeItem("folder/nested")));
+        };
+        check(treeItem("folder/nested") && treeItem("folder/nested")->childCount() == 0 && !nestedExpandable(),
+              "empty source folder remains a drop target");
         click("dest/TWO.txt", Qt::NoModifier);
         drop("");
         check(read(root.filePath("TWO.txt")) == "one", "single file moves to project root");
         click("dest/item.py", Qt::NoModifier);
         drop("folder/nested");
+        check(nestedExpandable(), "moving a file back restores the arrow");
         check(read(root.filePath("folder/nested/item.py")) == "original\n", "move editor back");
         auto rename = [&](const QString &path, const QString &name) {
             bool seen = false;

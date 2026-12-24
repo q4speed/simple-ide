@@ -61,6 +61,7 @@ qt_add_resources(ide_workbench ui_resources PREFIX "/icons" BASE resources/icons
     resources/icons/actions/files.svg
     resources/icons/actions/history.svg
     resources/icons/actions/json.svg
+    resources/icons/actions/locate-file.svg
     resources/icons/actions/new-session.svg
     resources/icons/actions/preview.svg
     resources/icons/actions/refresh.svg

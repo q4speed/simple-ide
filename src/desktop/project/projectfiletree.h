@@ -8,6 +8,9 @@ class ProjectFileTree final : public QObject {
     explicit ProjectFileTree(QTreeWidget *view);
     void reset(const QString &directory);
     void apply(const Snapshot &next);
+    void selectFile(const QString &path);
+    void cancelSelection() { pendingSelection.clear(); }
+    std::function<void()> selectionFailed;
     void revealFolder(const QString &path);
     void removeFile(const QString &path);
     void saved(const QString &path, const QByteArray &bytes);
@@ -16,6 +19,8 @@ class ProjectFileTree final : public QObject {
     QTreeWidgetItem *node(const QString &path) const { return treeNodes.value(path); }
 
   private:
+    QString pendingSelection;
+    void continueSelection();
     void populateIgnored(QTreeWidgetItem *item);
     void populateTracked(QTreeWidgetItem *item);
     void drawTree();
@@ -28,7 +33,6 @@ class ProjectFileTree final : public QObject {
     QHash<QString, QByteArray> pendingSavedColors;
 };
 
-// Keep root actions anchored to the visible viewport edge, independent of column width.
 class ProjectTree final : public QTreeWidget {
 public:
     std::function<void(bool)> historyRequested;
@@ -39,6 +43,7 @@ public:
     QMimeData *mimeData(const QList<QTreeWidgetItem *> &items) const override;
 
 protected:
+    void mouseDoubleClickEvent(QMouseEvent *) override;
     void startDrag(Qt::DropActions) override;
     void dragEnterEvent(QDragEnterEvent *) override;
     void dragMoveEvent(QDragMoveEvent *) override;
@@ -93,27 +98,9 @@ protected:
         QTreeWidget::keyPressEvent(event);
     }
 
-private:
-    QWidget* rootActions;
-    class RootDelegate final : public QStyledItemDelegate {
-    public:
-        using QStyledItemDelegate::QStyledItemDelegate;
-        void paint(QPainter* painter,const QStyleOptionViewItem& option,const QModelIndex& index)const override {
-            auto adjusted=option;
-            if(!index.parent().isValid())adjusted.rect.setRight(qMin(adjusted.rect.right(),option.widget->width()-56));
-            QStyledItemDelegate::paint(painter,adjusted,index);
-        }
-    };
-    void positionActions(){
-        auto root=topLevelItem(0);
-        auto rect=root?visualItemRect(root):QRect{};
-        bool visible=root && rect.bottom()>=0 && rect.top()<viewport()->height();
-        rootActions->setVisible(visible);
-        if(visible){rootActions->setGeometry(viewport()->width()-54,rect.top(),52,rect.height());rootActions->raise();}
-    }
 protected:
     void paintEvent(QPaintEvent* event)override {
-        QTreeWidget::paintEvent(event);positionActions();
+        QTreeWidget::paintEvent(event);
         if (dropFolder.isValid()) {
             const auto rect = visualRect(dropFolder);
             QPainter painter(viewport());
@@ -124,13 +111,8 @@ protected:
             painter.drawRoundedRect(QRect(1, rect.top(), viewport()->width()-3, rect.height()-1), 3, 3);
         }
     }
-    void resizeEvent(QResizeEvent* event)override {
-        QTreeWidget::resizeEvent(event);positionActions();
-    }
-    void scrollContentsBy(int dx,int dy)override {
-        QTreeWidget::scrollContentsBy(dx,dy);positionActions();
-    }
 public:
+    QToolButton *locateFile;
     void expandContents(){
         auto serial=property("expandSerial").toULongLong()+1;setProperty("expandSerial",serial);
         auto pending=std::make_shared<QList<QPersistentModelIndex>>();
@@ -156,19 +138,35 @@ public:
             if (dropFolder.isValid())
                 expand(dropFolder);
         });
-        setItemDelegate(new RootDelegate(this));
-        rootActions=new QWidget(viewport());
-        auto row=new QHBoxLayout(rootActions);row->setContentsMargins(0,0,2,0);row->setSpacing(0);
-        for(bool expand:{true,false}){
-            auto button=new QToolButton(rootActions);
-            button->setObjectName(expand?"expandAll":"collapseAll");
-            button->setIcon(activityIcon(expand?Activity::ExpandAll:Activity::CollapseAll));
-            button->setIconSize(QSize(17,17));button->setFixedWidth(25);button->setAutoRaise(true);
-            auto label=expand?QString("展开全部"):QString("收起全部");
-            button->setToolTip(label);button->setAccessibleName(label);
+        setHeaderLabel({});
+        header()->setFixedHeight(34);
+        header()->setSectionsClickable(false);
+        auto row = new QHBoxLayout(header()->viewport());
+        row->setContentsMargins(10, 0, 4, 0);
+        row->setSpacing(2);
+        auto title = new QLabel("项目");
+        auto font = title->font();
+        font.setBold(true);
+        title->setFont(font);
+        row->addWidget(title, 1);
+        auto addButton = [row](const QString &name, Activity icon, const QString &label) {
+            auto button = new QToolButton;
+            button->setObjectName(name);
+            button->setIcon(activityIcon(icon));
+            button->setIconSize(QSize(17, 17));
+            button->setFixedSize(26, 26);
+            button->setAutoRaise(true);
+            button->setToolTip(label);
+            button->setAccessibleName(label);
             row->addWidget(button);
+            return button;
+        };
+        locateFile = addButton("locateCurrentFile", Activity::LocateFile, "在项目树中定位当前文件");
+        locateFile->setEnabled(false);
+        for (bool expand : {true, false}) {
+            auto button = expand ? addButton("expandAll", Activity::ExpandAll, "展开全部")
+                                 : addButton("collapseAll", Activity::CollapseAll, "收起全部");
             connect(button,&QToolButton::clicked,this,[this,expand]{if(expand)expandContents();else{setProperty("expandSerial",property("expandSerial").toULongLong()+1);collapseAll();}});
         }
-        rootActions->hide();
     }
 };

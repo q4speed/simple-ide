@@ -337,6 +337,7 @@ void ProjectWindow::updateMode() {
         action->setEnabled(codeNavigation->canForward());
     runController->setCurrentFile(e && docs.contains(e) ? QDir(ws->root).filePath(docs[e].path) : QString{},
                                   e ? e->code->text(0) : QString{});
+    static_cast<ProjectTree *>(tree)->locateFile->setEnabled(e && docs.contains(e) && !docs[e].deleted);
     viewJson->setVisible(e && docs.contains(e) && docs[e].path.endsWith(".json", Qt::CaseInsensitive));
     previewActions->setVisible(e && e->hasPreview());
     if (e && e->hasPreview())

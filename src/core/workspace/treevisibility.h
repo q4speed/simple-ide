@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include <QDirIterator>
 #include <QFileInfo>
 #ifdef Q_OS_MACOS
 #include <QFile>
@@ -23,5 +24,16 @@ inline bool hidden(const QFileInfo &info) {
         return false;
 #endif
     return info.isHidden();
+}
+
+// Probe only the first visible entry of a lazily loaded directory, on the worker thread.
+inline bool hasVisibleChildren(const QFileInfo &directory) {
+    if (directory.isSymLink())
+        return false;
+    QDirIterator entries(directory.filePath(), QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
+    while (entries.hasNext())
+        if (!hidden(entries.nextFileInfo()))
+            return true;
+    return false;
 }
 } // namespace projecttree
