@@ -232,6 +232,50 @@ int main(int argc, char **argv) {
                   git(root, {"ls-tree", "--name-only", "HEAD", "--", "d.txt"}).isEmpty() &&
                   QFileInfo::exists(root + "/d.txt") && store->owner("d.txt") == later,
               "commit uses latest selected disk contents and preserves unselected files and staged groups");
+        const QString project = root + "/nested";
+        QDir().mkpath(project + "/src/deep");
+        QDir().mkpath(project + "/src-other");
+        put(project + "/src/a.txt", "alpha");
+        put(project + "/src/deep/b.txt", "beta");
+        put(project + "/src-other/a.txt", "not a descendant");
+        const QString a = "nested/src/a.txt", b = "nested/src/deep/b.txt", sibling = "nested/src-other/a.txt";
+        check(store->observe({a, b, sibling, "c.txt", "d.txt"}).isEmpty() &&
+                  store->move({b}, testing).isEmpty(), "split folder changes between categories");
+        auto verifyScope = [&](const QString &path, QSet<QString> expected, QSet<QString> other) {
+            bool switched = false;
+            QTimer inspect;
+            bool verified = false;
+            QObject::connect(&inspect, &QTimer::timeout, &owner, [&] {
+                auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != "commitDialog") return;
+                auto files = dialog->findChild<ChangedFilesView *>("commitFiles");
+                if (files->loading() || !files->model()->rowCount()) return;
+                auto lists = dialog->findChild<QComboBox *>("commitChangelist");
+                if (!switched) {
+                    verified = lists->count() == store->lists().size() && lists->currentData() == later &&
+                               files->checkedPaths() == expected && !files->findPath(b).isValid();
+                    files->checkPath("d.txt", true);
+                    expected.insert("d.txt");
+                    verified &= files->checkedPaths() == expected;
+                    switched = true;
+                    lists->setCurrentIndex(lists->findData(testing));
+                    return;
+                }
+                verified &= files->checkedPaths() == other && !files->findPath(a).isValid();
+                dialog->reject();
+            });
+            inspect.start(15);
+            timeout.start();
+            gitui::commit(&owner, project, path);
+            timeout.stop();
+            check(verified, qPrintable("incorrect initial scope or manual selection: " + path));
+        };
+        verifyScope("src/a.txt", {a}, {});
+        verifyScope("src/deep/b.txt", {}, {b});
+        verifyScope("src", {a}, {b});
+        verifyScope("", {a, sibling}, {b});
+        verifyScope("no-changes", {}, {});
+        check(store->defaultId() == later && store->owner(b) == testing, "scoped commits preserve groups");
         return 0;
     } catch (const std::exception &e) {
         qCritical() << e.what();

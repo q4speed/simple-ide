@@ -93,9 +93,10 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
             scan(true);
     });
     auto commitChanges = gitMenu->addAction("commit…", this, [this] {
-        if (!saveGitDrafts("commit"))
+        const auto scope = contextPath;
+        if (!saveGitDrafts("commit", scope.value_or(QString{})))
             return;
-        gitui::commit(this, ws->root);
+        gitui::commit(this, ws->root, scope);
         scan(true);
     });
     auto gitView = gitMenu->addAction("Git view", this, [this]{

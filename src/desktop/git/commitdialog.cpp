@@ -120,6 +120,10 @@ class CommitDialog final : public QDialog {
     std::shared_ptr<changelists::Store> lists;
     QComboBox *changelist;
     QString classificationError;
+    const std::optional<QString> scope;
+    bool matchesScope(const QString &path) const {
+        return !scope || scope->isEmpty() || path == *scope || path.startsWith(*scope + "/");
+    }
     QString selectionKey() const { return changelist->currentData().toString(); }
     void updateLists() {
         QSignalBlocker block(changelist);
@@ -209,14 +213,18 @@ class CommitDialog final : public QDialog {
         auto index = selectionKey();
         shownList = index;
         QSet<QString> eligible;
-        for (const auto &file : state.files)
-            if (lists->owner(file.path) == changelist->currentData().toString())
-                eligible.insert(file.path);
-        if (!initialized.contains(index)) {
-            selections[index] = eligible;
-            initialized.insert(index);
-        } else
-            selections[index].intersect(eligible);
+        const bool firstVisit = !initialized.contains(index);
+        auto &checked = selections[index];
+        for (const auto &file : state.files) {
+            if (lists->owner(file.path) != index) continue;
+            eligible.insert(file.path);
+            if (firstVisit && matchesScope(file.path)) {
+                checked.insert(file.path);
+                if (scope && checked.size() == 1) current = file.path;
+            }
+        }
+        initialized.insert(index);
+        checked.intersect(eligible);
         QList<filetree::Entry> entries;
         entries.reserve(eligible.size());
         for (const auto &file : state.files) {
@@ -418,9 +426,9 @@ class CommitDialog final : public QDialog {
 
   public:
     bool committed = false, pushRequested = false;
-    CommitDialog(QWidget *parent, QString directory)
+    CommitDialog(QWidget *parent, QString directory, std::optional<QString> initialScope)
         : QDialog(parent), root(std::move(directory)), owner(parent),
-          lists(changelists::Store::acquire(root)) {
+          lists(changelists::Store::acquire(root)), scope(std::move(initialScope)) {
         setObjectName("commitDialog");
         setWindowTitle("commit");
         resize(1100, 780);
@@ -436,7 +444,6 @@ class CommitDialog final : public QDialog {
         changelist->setObjectName("commitChangelist");
         changelist->setMinimumContentsLength(18);
         bar->addWidget(changelist);
-        updateLists();
         refreshButton = new QToolButton;
         refreshButton->setObjectName("commitRefresh");
         refreshButton->setAutoRaise(true);
@@ -574,13 +581,19 @@ class CommitDialog final : public QDialog {
     }
 };
 } // namespace
-void gitui::commit(QWidget *parent, const QString &root) {
+void gitui::commit(QWidget *parent, const QString &root, std::optional<QString> projectPath) {
     auto repository = gitui::query(root, {"rev-parse", "--show-toplevel"});
     if (repository.code) {
         dialogui::notice(parent, "commit", "当前目录没有可用的 Git worktree。");
         return;
     }
-    CommitDialog dialog(parent, repository.text());
+    if (projectPath) {
+        // Tree paths are project-relative, but Git status is relative to the worktree.
+        const QDir project(QFileInfo(root).canonicalFilePath());
+        auto relative = QDir(repository.text()).relativeFilePath(project.absoluteFilePath(*projectPath));
+        projectPath = relative == "." ? QString{} : relative;
+    }
+    CommitDialog dialog(parent, repository.text(), std::move(projectPath));
     dialog.exec();
     if (dialog.committed && dialog.pushRequested)
         gitui::push(parent, repository.text());
