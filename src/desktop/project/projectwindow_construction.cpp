@@ -712,6 +712,11 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
     shortcuts::bind(breakpoint, "breakpoint", "运行");
     editMenu->addSeparator();
     editorcommands::registerActions(this, editMenu, [this] { return active() ? active()->code : nullptr; });
+    // Older settings persisted Scintilla's WordPartLeft default before Ctrl+/ was reserved.
+    const QKeySequence slash("Ctrl+/");
+    if (comment->shortcuts().contains(slash))
+        if (auto wordLeft = command("editor.WordPartLeft"))
+            shortcuts::migrateConflictingDefault(this, wordLeft, {slash});
     shortcuts::migrateConflictingDefault(this, typeDefinition, {QKeySequence("Ctrl+Shift+F12")});
     auto changedOnDisk = [this](const QString &) {
         if (!wake.isActive())

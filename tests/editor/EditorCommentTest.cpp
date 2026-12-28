@@ -51,6 +51,45 @@ class EditorCommentTest final : public QObject {
         QTest::keyClick(view, Qt::Key_Slash, Qt::ControlModifier | Qt::AltModifier);
         QCOMPARE(view->text(), "// " + original);
     }
+    void upgradeShortcut() {
+        QTemporaryDir root;
+        QFile js(root.filePath("contracts.js"));
+        QVERIFY(js.open(QIODevice::WriteOnly));
+        js.write("// const routes = [\n//   { path: '/create' }, // create or edit\n// ];\n");
+        js.close();
+        const QString key = "shortcuts/editor.WordPartLeft";
+        QSettings().setValue(key, QStringList{"Ctrl+/"});
+        ProjectHost host([](const QString &path, QWidget *parent) {
+            auto window = new ProjectWindow(path, parent);
+            return ProjectHost::Page{window, window->menuBar()};
+        });
+        host.show();
+        auto window = static_cast<ProjectWindow *>(host.openProject(root.path()));
+        window->open("contracts.js");
+        auto editor = dynamic_cast<Editor *>(window->tabs->currentWidget());
+        QVERIFY(editor);
+        auto view = editor->code;
+        host.activateWindow();
+        view->setFocus();
+        QTRY_VERIFY(view->hasFocus());
+        const auto original = view->text();
+        view->selectAll();
+        QTest::keyClick(view, Qt::Key_Slash, Qt::ControlModifier);
+        QCOMPARE(view->text(), QString("const routes = [\n  { path: '/create' }, // create or edit\n];\n"));
+        QTest::keyClick(view, Qt::Key_Slash, Qt::ControlModifier);
+        QCOMPARE(view->text(), original);
+        QVERIFY(!QSettings().value(key).toStringList().contains("Ctrl+/"));
+    }
+    void preserveCustomBindings() {
+        QTemporaryDir root;
+        const QString key = "shortcuts/editor.WordPartLeft";
+        QSettings().setValue(key, QStringList{"Ctrl+/"});
+        QSettings().setValue("shortcuts/toggleComment", QStringList{"Ctrl+Alt+/"});
+        ProjectWindow window(root.path());
+        QCOMPARE(QSettings().value(key).toStringList(), QStringList{"Ctrl+/"});
+        QSettings().remove(key);
+        QSettings().remove("shortcuts/toggleComment");
+    }
     void selection() {
         Editor editor;
         auto view = editor.code;
