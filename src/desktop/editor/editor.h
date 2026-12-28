@@ -34,6 +34,7 @@ public:
     void setBaseline(QString text);
     void clearBaseline();
     void showFind();
+    void toggleComment();
     void navigate(int delta);
     void applyFont();
     void applyShortcuts(QWidget* commandsOwner=nullptr);

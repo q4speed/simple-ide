@@ -595,6 +595,15 @@ ProjectWindow::ProjectWindow(const QString &root, QWidget *parent)
         for (int n : console->breakpointLines(path))
             e->code->markerAdd(n - 1, 2);
     });
+    auto comment = editMenu->addAction("切换行注释");
+    comment->setShortcut(QKeySequence("Ctrl+/"));
+    comment->setShortcutContext(Qt::WidgetShortcut);
+    shortcuts::bind(comment, "toggleComment", "编辑器");
+    connect(comment, &QAction::triggered, this, [this] {
+        if (auto editor = active(); editor && editor->code->isVisible())
+            editor->toggleComment();
+    });
+    editMenu->addSeparator();
     auto find = editMenu->addAction("查找…");
     find->setShortcut(QKeySequence::Find);
     connect(find, &QAction::triggered, this, [this] {

@@ -154,6 +154,7 @@ void ProjectWindow::open(const QString &path) {
     e->syntaxDiagnostic = [this, e](QString error) {
         message("语法着色 · " + docs.value(e).path + " · " + error, systemmessages::State::Warning);
     };
+    e->code->addAction(command("toggleComment"));
     e->viewChanged = [this] { updateMode(); };
     e->runEntry = [this](launches::Entry entry, launches::EntryAction action) {
         runController->entry(entry, action);

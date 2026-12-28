@@ -24,6 +24,7 @@ inline QString description(QAction *action) {
         {"find", "在当前文件中查找文本"},
         {"findNext", "跳到当前查找条件的下一个匹配位置"},
         {"replace", "在当前文件中查找并替换文本"},
+        {"toggleComment", "为当前行或选中的多行添加注释，再按一次取消注释"},
         {"goToLine", "输入行号，跳到当前文件的指定行"},
         {"quickOpen", "按文件名快速查找并打开项目文件"},
         {"jsonViewer", "打开 JSON 查看器标签，可拖入文件、粘贴内容或打开本地文件"},

@@ -17,6 +17,7 @@ add_library(ide_editor
   src/desktop/editor/changeoverview.cpp
   src/desktop/editor/editorpresentation.cpp
   src/desktop/editor/editor.cpp
+  src/desktop/editor/editorcomment.cpp
   src/desktop/preview/previewhost.cpp
   src/desktop/preview/openapipreview.cpp
   src/desktop/preview/svgpreview.cpp
