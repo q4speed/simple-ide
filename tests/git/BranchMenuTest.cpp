@@ -225,6 +225,23 @@ int main(int argc, char **argv) {
                   &window, root.path(), [] { return true; }, "refs/remotes/origin/main"),
               "create from selected remote branch");
         check(git(root.path(), {"rev-parse", "HEAD"}) == base, "selected remote tip is used");
+        QTemporaryDir remote;
+        check(remote.isValid(), "temporary remote");
+        git(remote.path(), {"init", "--bare", "-b", "main"});
+        git(root.path(), {"remote", "add", "origin", remote.path()});
+        git(root.path(), {"push", "origin", "main", "unmerged"});
+        git(root.path(), {"config", "fetch.prune", "false"});
+        check(branch("origin/unmerged").remote, "remote branch initially visible");
+        git(remote.path(), {"branch", "-D", "unmerged"});
+        put(root.filePath("base.txt"), "pending changes\n");
+        check(gitui::fetch(&window, root.path()), "fetch after remote branch deletion");
+        const auto refreshed = gitui::readBranches(root.path());
+        check(refreshed.error.isEmpty(), "reload branch list after fetch");
+        for (const auto &item : refreshed.items)
+            check(item.ref != "refs/remotes/origin/unmerged", "fetch removes deleted remote branch");
+        check(branch("origin/main").remote && git(root.path(), {"rev-parse", "refs/heads/unmerged"}) == tip,
+              "fetch preserves remaining remote and local branches");
+        check(git(root.path(), {"diff", "--name-only"}) == "base.txt", "fetch preserves local changes");
         return 0;
     } catch (const std::exception &e) {
         qCritical() << e.what();

@@ -75,7 +75,7 @@ bool gitui::fetch(QWidget *parent, const QString &root) {
         dialogui::notice(parent, "fetch", "当前仓库没有配置远程地址。");
         return false;
     }
-    return !runOperation(parent, root, "fetch", {"fetch", "--all"}).code;
+    return !runOperation(parent, root, "fetch", {"fetch", "--all", "--prune"}).code;
 }
 bool gitui::push(QWidget *parent, const QString &root) { return pushWithPreview(parent, root); }
 bool gitui::createBranch(QWidget *parent, const QString &root, const std::function<bool()> &beforeChange,
