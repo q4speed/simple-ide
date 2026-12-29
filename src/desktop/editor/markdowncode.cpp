@@ -8,6 +8,55 @@
 #include <Qsci/qscilexeryaml.h>
 #include <Qsci/qsciscintilla.h>
 
+namespace {
+struct FenceState {
+    QString delimiter;
+    enum Kind { Prose, Opening, Content, Closing };
+    Kind consume(QStringView line) {
+        static const QRegularExpression marker(R"(^ {0,3}(?:> ?)*(`{3,}|~{3,})(.*)$)");
+        auto match = marker.matchView(line);
+        if (delimiter.isEmpty()) {
+            if (!match.hasMatch()) return Prose;
+            delimiter = match.captured(1);
+            return Opening;
+        }
+        if (match.hasMatch() && match.capturedView(1).startsWith(delimiter) &&
+            match.capturedView(2).trimmed().isEmpty()) {
+            delimiter.clear();
+            return Closing;
+        }
+        return Content;
+    }
+};
+} // namespace
+
+// Qt can treat <br> as an unclosed HTML element and discard all subsequent prose.
+// Make it self-closing only in preview input, preserving code and source line numbers.
+QString MarkdownPreview::normalizeBreaks(const QString &source) {
+    if (!source.contains("<br", Qt::CaseInsensitive)) return source;
+    static const QRegularExpression token(R"((`++)(?!`).*?(?<!`)\1(?!`)|\\.|(<br[ \t]*>))",
+                                          QRegularExpression::CaseInsensitiveOption);
+    FenceState fence;
+    QString result;
+    qsizetype start = 0;
+    for (auto line : QStringView(source).tokenize(u'\n')) {
+        if (fence.consume(line) != FenceState::Prose || !line.contains(u'<')) continue;
+        auto matches = token.globalMatchView(line);
+        while (matches.hasNext()) {
+            auto hit = matches.next();
+            if (!hit.hasCaptured(2)) continue;
+            const auto offset = line.data() - source.constData();
+            const auto pos = offset + hit.capturedStart();
+            result += QStringView(source).mid(start, pos - start);
+            result += "<br/>";
+            start = offset + hit.capturedEnd();
+        }
+    }
+    if (!start) return source;
+    result += QStringView(source).mid(start);
+    return result;
+}
+
 // Qt drops the separators between consecutive fences, even of the same language.
 // Use source line counts only when they agree with the rendered fenced blocks.
 void MarkdownPreview::indexFences(const QString &source) {
@@ -17,20 +66,15 @@ void MarkdownPreview::indexFences(const QString &source) {
         if (b.blockFormat().hasProperty(QTextFormat::BlockCodeFence)) positions.append(b.position());
     if (positions.isEmpty()) return;
 
-    static const QRegularExpression marker(R"(^ {0,3}(?:> ?)*(`{3,}|~{3,})(.*)$)");
-    QString fence;
     int row = 0;
+    FenceState fence;
     for (auto line : QStringView(source).tokenize(u'\n')) {
-        auto match = marker.matchView(line);
-        if (fence.isEmpty()) {
-            if (!match.hasMatch()) continue;
-            fence = match.captured(1);
+        switch (fence.consume(line)) {
+        case FenceState::Opening:
             if (row < positions.size()) fenceStarts.insert(positions[row]);
-        } else if (match.hasMatch() && match.capturedView(1).startsWith(fence) &&
-                   match.capturedView(2).trimmed().isEmpty()) {
-            fence.clear();
-        } else {
-            ++row;
+            break;
+        case FenceState::Content: ++row; break;
+        default: break;
         }
     }
     if (row != positions.size()) fenceStarts.clear();

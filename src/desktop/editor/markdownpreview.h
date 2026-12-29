@@ -11,6 +11,7 @@ class MarkdownPreview final : public QTextBrowser {
     };
     QVector<CodeRange> codeRanges;
     QSet<int> fenceStarts;
+    static QString normalizeBreaks(const QString &source);
     void indexFences(const QString &source);
     QVector<QToolButton *> copyButtons;
     QToolButton *copyButton(int index);

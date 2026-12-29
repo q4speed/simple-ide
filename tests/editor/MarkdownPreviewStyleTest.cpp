@@ -177,6 +177,17 @@ server:
                   color("本地开发") == QColor("#6aab73"), "YAML keys and quoted strings");
         check(color("true") == QColor(theme::markdown::text) && color("8080") == QColor(theme::markdown::text),
               "YAML plain scalars");
+        const QString breaks = "| 类别 | 说明 |\n| --- | --- |\n| `TAG`<br>*(活体)* | 文字<BR >换行 |\n\n"
+                               "## 后续标题\n\n- **列表正文**和[链接](guide.md)\n- `<br>`\n\n~~~html\nA<br>B\n~~~\n";
+        editor.load("breaks.md", breaks, false);
+        QTest::qWait(80);
+        check(find(doc, "后续标题").blockFormat().headingLevel() == 2 &&
+                  find(doc, "列表正文和链接").textList() && at(doc, "链接").isAnchor(),
+              "breaks in tables preserve following headings, list text and links");
+        check(preview->toPlainText().contains("TAG\n(活体)") && preview->toPlainText().contains("文字\n换行"),
+              "table breaks render on separate lines");
+        check(find(doc, "<br>").isValid() && find(doc, "A<br>B").isValid() && editor.code->text() == breaks,
+              "literal tags in inline and fenced code and source stay intact");
         if (argc > 1) {
             QSettings().setValue("appearance/fontPoints", 15);
             appearance::applyUiFont();

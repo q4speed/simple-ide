@@ -95,7 +95,7 @@ QVariant MarkdownPreview::loadResource(int type, const QUrl &name) {
 void MarkdownPreview::applyFont() { document()->setDefaultFont(markdownstyle::bodyFont()); }
 void MarkdownPreview::setMarkdown(const QString &source) {
     applyFont();
-    QTextBrowser::setMarkdown(source);
+    QTextBrowser::setMarkdown(normalizeBreaks(source));
     indexFences(source);
     formatDocument();
     updatePageMargins();
