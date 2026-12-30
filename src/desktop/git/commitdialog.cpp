@@ -7,7 +7,7 @@
 #include "changedfilesview.h"
 #include "changelists.h"
 #include "commitmessage.h"
-#include "commitmodel.h"
+#include "changevisibility.h"
 #include "editor/editor.h"
 #include "gitactions.h"
 #include "gitconflicts.h"
@@ -301,7 +301,7 @@ class CommitDialog final : public QDialog {
         refreshButton->setEnabled(false);
         status->setText("正在读取 git status…");
         tasks::read(
-            this, [directory = root] { return commitmodel::readState(directory); },
+            this, [directory = root] { return gitui::readVisibleChanges(directory); },
             [this](commitmodel::State updated) {
                 state = std::move(updated);
                 inputs->setEnabled(true);
@@ -401,7 +401,7 @@ class CommitDialog final : public QDialog {
             committing = true;
             auto remaining =
                 background::wait(this, "正在更新 Local Changes…", [root = root](processes::Cancellation) {
-                    return commitmodel::readState(root);
+                    return gitui::readVisibleChanges(root);
                 });
             if (remaining.error.isEmpty()) {
                 QSet<QString> paths;

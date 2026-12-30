@@ -4,7 +4,7 @@
 #include "common/activityicons.h"
 #include "changedfilesview.h"
 #include "changelists.h"
-#include "commitmodel.h"
+#include "changevisibility.h"
 #include <QtConcurrent>
 struct LocalChangesPanel::Impl {
     LocalChangesPanel *view;
@@ -85,7 +85,7 @@ struct LocalChangesPanel::Impl {
             if (again)
                 refresh();
         });
-        watcher->setFuture(QtConcurrent::run(commitmodel::readState, root));
+        watcher->setFuture(QtConcurrent::run(gitui::readVisibleChanges, root));
     }
     void create() {
         bool ok = false;

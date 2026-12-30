@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "common/dialogui.h"
 #include "gitadddialog.h"
+#include "changevisibility.h"
 #include "common/backgroundwait.h"
 #include "gitprocess.h"
 #include "gitui.h"
@@ -42,7 +43,6 @@ Preview readPreview(QWidget *parent, const QString &root, const QString &path) {
         for (const auto &entry : status.out.split('\0')) {
             if (entry.size() < 4 || !entry.startsWith("?? "))
                 continue; // This UI action only adds files not yet tracked by Git.
-            preview.state += entry + '\0';
             auto file = entry.mid(3);
             if (!file.startsWith(preview.prefix)) {
                 preview.error = "Git 返回了项目范围外的路径。";
@@ -53,6 +53,9 @@ Preview readPreview(QWidget *parent, const QString &root, const QString &path) {
                 preview.error = "Git 返回了无效的文件路径。";
                 return preview;
             }
+            if (!gitui::offerUntracked(file))
+                continue;
+            preview.state += entry + '\0';
             preview.files << File{file};
         }
         return preview;

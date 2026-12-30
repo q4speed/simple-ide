@@ -70,12 +70,15 @@ int main(int argc, char **argv) {
         put(root.filePath("folder/literal [1]\nfile.txt"), "special\n");
         put(root.filePath("folder/ignored/skip.txt"), "ignored\n");
         put(root.filePath("outside.txt"), "outside\n");
+        put(root.filePath("folder/.gitkeep"), "");
+        QDir().mkpath(root.filePath("folder/deep/empty"));
+        put(root.filePath("folder/deep/empty/.gitkeep"), "");
         QStringList initial{"folder/a.txt", "folder/literal [1]\nfile.txt"};
         auto before = indexState();
         review(initial, false);
         check(!gitui::stagePath(nullptr, root.path(), "folder") && indexState() == before,
               "cancel leaves index unchanged");
-        review(initial, true);
+        review(initial, true, [&] { put(root.filePath("folder/deep/.gitkeep"), ""); });
         check(gitui::stagePath(nullptr, root.path(), "folder"), "confirm stages directory files");
         auto tracked = git(root.path(), {"ls-files", "-z"}).split('\0');
         tracked.removeAll({});
@@ -124,7 +127,8 @@ int main(int argc, char **argv) {
         check(!gitui::stagePath(nullptr, root.path(), "folder") && indexState() == before,
               "tracked-only changes do not open add preview or change index");
         put(root.filePath("folder/nested-new.txt"), "nested project\n");
-        review({"nested-new.txt"}, true);
+        put(root.filePath("folder/.gitkeep.txt"), "ordinary file");
+        review({"nested-new.txt", ".gitkeep.txt"}, true);
         check(gitui::stagePath(nullptr, root.filePath("folder"), ""),
               "nested project adds only new relative paths");
         check(git(root.path(), {"show", ":folder/nested-new.txt"}) == "nested project\n",

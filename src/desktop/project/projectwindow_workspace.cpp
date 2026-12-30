@@ -2,6 +2,7 @@
 #include "blamegutter.h"
 #include "common/dialogui.h"
 #include "projectwindow_p.h"
+#include "git/changevisibility.h"
 
 void ProjectWindow::showProjectContext(const QString &path, const QPoint &position) {
     if (auto item = fileTree->node(path))
@@ -124,7 +125,8 @@ void ProjectWindow::updateGitActions() {
             enabled = false;
             if (repo && !snapshot.isIgnored(path))
                 for (const auto &untracked : snapshot.untracked)
-                    if (path.isEmpty() || untracked == path || untracked.startsWith(path + "/")) {
+                    if (gitui::offerUntracked(untracked) &&
+                        (path.isEmpty() || untracked == path || untracked.startsWith(path + "/"))) {
                         enabled = true;
                         break;
                     }

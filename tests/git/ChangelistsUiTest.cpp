@@ -60,12 +60,16 @@ int main(int argc, char **argv) {
         check(store->move({"b.txt"}, later).isEmpty() && store->move({"c.txt"}, testing).isEmpty(),
               "group working and staged paths independently");
         QDir().mkpath(root + "/nested");
+        put(root + "/.gitkeep", "");
+        put(root + "/nested/.gitkeep", "");
         LocalChangesPanel panel(root + "/nested");
         panel.resize(900, 350);
         panel.show();
         auto grouped = panel.findChild<ChangedFilesView *>("localChangesFiles");
         check(await([&] { return !grouped->loading() && grouped->findPath("b.txt").isValid(); }),
               "local changes populated");
+        check(!grouped->findPath(".gitkeep").isValid() && !grouped->findPath("nested/.gitkeep").isValid(),
+              "untracked placeholders are absent from local changes");
         check(grouped->model()->rowCount(grouped->rootIndex()) == 3, "three independent list headings");
         check(grouped->findPath("b.txt").data(Qt::UserRole + 2).toString() == later,
               "correct local grouping");
@@ -101,7 +105,8 @@ int main(int argc, char **argv) {
                         return;
                     check(lists->currentData().toString() == initial, "commit prioritizes default list");
                     check(files->checkedPaths() == QSet<QString>{"a.txt"} &&
-                              !files->findPath("b.txt").isValid() && !files->findPath("c.txt").isValid(),
+                              !files->findPath("b.txt").isValid() && !files->findPath("c.txt").isValid() &&
+                              !files->findPath(".gitkeep").isValid() && !files->findPath("nested/.gitkeep").isValid(),
                           "other categories cannot leak into default commit selection");
                     phase = 1;
                     lists->setCurrentIndex(lists->findData(later));
@@ -276,6 +281,10 @@ int main(int argc, char **argv) {
         verifyScope("", {a, sibling}, {b});
         verifyScope("no-changes", {}, {});
         check(store->defaultId() == later && store->owner(b) == testing, "scoped commits preserve groups");
+        git(root, {"add", "--", "nested/.gitkeep"});
+        panel.refresh();
+        check(await([&] { return !grouped->loading() && grouped->findPath("nested/.gitkeep").isValid(); }),
+              "explicitly staged placeholders remain visible");
         return 0;
     } catch (const std::exception &e) {
         qCritical() << e.what();
