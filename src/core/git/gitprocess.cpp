@@ -8,7 +8,8 @@ Result execute(QString root, QStringList args, const QProcessEnvironment &overri
         env.insert(key, overrides.value(key));
     env.insert("GIT_TERMINAL_PROMPT", "0");
     processes::Request request{"git", args, root, env, input};
-    request.timeoutMs = 8000;
+    // Remote authentication and handshakes can outlast a local Git query.
+    request.timeoutMs = args.value(0) == "ls-remote" ? 30000 : 8000;
     return processes::run(request, std::move(cancel));
 }
 } // namespace gitprocess

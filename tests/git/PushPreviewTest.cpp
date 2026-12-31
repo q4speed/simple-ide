@@ -82,7 +82,9 @@ int main(int argc, char **argv) {
         check(!gitpush::prepare(invalid).error.isEmpty(), "missing remote rejected");
         git(other.path(), {"init", "--bare"});
         git(work.path(), {"config", "remote.origin.pushurl", other.path()});
-        auto alternate = gitpush::prepare(selection);
+        auto local = selection;
+        local.preferTracking = true;
+        auto alternate = gitpush::prepare(local);
         check(alternate.error.isEmpty() && alternate.targetOid.isEmpty() && alternate.count == 2,
               "preview reads push URL instead of fetch URL");
         check(!gitpush::validate(p).isEmpty(), "changed push URL invalidates confirmation");
@@ -90,6 +92,15 @@ int main(int argc, char **argv) {
         check(!gitpush::prepare(selection).error.isEmpty(),
               "multiple push destinations cannot be silently omitted");
         git(work.path(), {"config", "--unset-all", "remote.origin.pushurl"});
+        // Keep the tracking ref but make the destination unreachable.
+        git(work.path(), {"remote", "set-url", "origin", work.filePath("offline.git")});
+        auto offline = gitpush::prepare(local);
+        check(offline.fromTracking && offline.error.isEmpty() && offline.commits.size() == 1 &&
+                  offline.commits.first().oid == feature && offline.files.size() == 3,
+              "outgoing commits and files load without remote access");
+        check(!gitpush::validate(offline).isEmpty() && !gitpush::prepare(selection).error.isEmpty(),
+              "local preview cannot bypass live verification or explicit refresh");
+        git(work.path(), {"remote", "set-url", "origin", remote.path()});
         git(work.path(), {"remote", "add", "backup", other.path()});
         // Freeze the destination even if the remote alias changes after final validation.
         auto race = selection;
@@ -124,6 +135,10 @@ int main(int argc, char **argv) {
             auto files = d->findChild<ChangedFilesView *>("gitPushFiles");
             check(commits->topLevelItemCount() == 1 && commits->topLevelItem(0)->childCount() == 1,
                   "outgoing commit list");
+            check(status->text().contains("本地跟踪记录"), "initial preview uses local tracking ref");
+            d->findChild<QToolButton *>("gitPushRefresh")->click();
+            check(await([&] { return submit->isEnabled() && !status->text().contains("本地跟踪记录"); }),
+                  "refresh explicitly reads live target");
             auto row = commits->topLevelItem(0)->child(0);
             commits->setCurrentItem(row);
             check(await([&] { return !files->loading() && files->model()->rowCount() > 0; }),
@@ -154,6 +169,9 @@ int main(int argc, char **argv) {
         QTest::qWait(250);
         git(remote.path(), {"update-ref", "refs/heads/main", QString::fromLatin1(feature)});
         check(!gitpush::validate(p).isEmpty(), "remote moved after preview invalidates confirmation");
+        auto stale = gitpush::prepare(local);
+        check(stale.fromTracking && !gitpush::validate(stale).isEmpty(),
+              "remote changes invalidate tracking-based preview");
         auto behind = selection;
         behind.branch = "main";
         check(!gitpush::prepare(behind).error.isEmpty(), "non fast-forward push blocked");

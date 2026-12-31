@@ -5,6 +5,7 @@ namespace gitpush {
 struct Selection {
     QString root, branch, remote, target;
     bool upstream = false;
+    bool preferTracking = false;
 };
 struct Plan {
     Selection selection;
@@ -13,6 +14,7 @@ struct Plan {
     QList<gitlog::Commit> commits;
     QList<gitlog::File> files;
     int count = 0;
+    bool fromTracking = false;
 };
 Plan prepare(const Selection &, processes::Cancellation = {});
 QString validate(const Plan &, processes::Cancellation = {});

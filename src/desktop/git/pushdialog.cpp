@@ -29,6 +29,7 @@ class PushDialog final : public QDialog {
     QTimer debounce;
     std::optional<gitpush::Plan> plan;
     bool updating = true;
+    bool refreshRemote = false;
     void showFiles(const QList<gitlog::File> &entries) {
         files->setHeaderLabel(QString("Changed files · %1").arg(entries.size()));
         QList<filetree::Entry> paths;paths.reserve(entries.size());
@@ -38,18 +39,19 @@ class PushDialog final : public QDialog {
 
     gitpush::Selection selection() const {
         return {root, source->currentText(), remote->currentText(), target->currentText().trimmed(),
-                upstream->isChecked()};
+                upstream->isChecked(), !refreshRemote};
     }
-    void schedule() {
+    void schedule(bool refresh = false) {
         if (updating)
             return;
+        refreshRemote = refresh;
         plan.reset();
         submit->setEnabled(false);
         preview->invalidate();
         detail->invalidate();
         commits->clear();
         files->clear();
-        status->setText("正在读取待 Push 的提交…");
+        status->setText(refresh ? "正在查询远端分支…" : "正在读取待 Push 的提交…");
         busy->show();
         debounce.start();
     }
@@ -136,7 +138,7 @@ class PushDialog final : public QDialog {
         refresh->setObjectName("gitPushRefresh");
         refresh->setAutoRaise(true);
         refresh->setIcon(activityIcon(Activity::Refresh));
-        refresh->setToolTip("Refresh Push preview");
+        refresh->setToolTip("从远端刷新 Push 预览");
         options->addWidget(refresh);
         layout->addLayout(options);
         busy = new QProgressBar;
@@ -185,10 +187,11 @@ class PushDialog final : public QDialog {
                 status->setText(plan->error);
                 return;
             }
-            status->setText(QString("%1 commits · %2 files%3")
+            status->setText(QString("%1 commits · %2 files%3%4")
                                 .arg(plan->count)
                                 .arg(plan->files.size())
-                                .arg(plan->count > 200 ? " · 仅显示最近 200 条提交，Push 包含全部提交" : ""));
+                                .arg(plan->count > 200 ? " · 仅显示最近 200 条提交，Push 包含全部提交" : "")
+                                .arg(plan->fromTracking ? " · 基于本地跟踪记录，推送前会核对远端" : ""));
             if (plan->count == 0) {
                 status->setText("Everything up-to-date");
                 return;
@@ -213,7 +216,7 @@ class PushDialog final : public QDialog {
         connect(source, &QComboBox::currentTextChanged, this, [this] { destinations(); });
         connect(remote, &QComboBox::currentTextChanged, this, [this] { destinations(); });
         connect(target, &QComboBox::currentTextChanged, this, [this] { schedule(); });
-        connect(refresh, &QToolButton::clicked, this, [this] { schedule(); });
+        connect(refresh, &QToolButton::clicked, this, [this] { schedule(true); });
         connect(commits, &QTreeWidget::currentItemChanged, this, [this](auto item) {
             detail->invalidate();
             files->clear();

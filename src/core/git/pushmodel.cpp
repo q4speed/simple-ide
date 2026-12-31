@@ -42,7 +42,9 @@ QString remoteHead(const Selection &s, const QString &url, QString &error, proce
     auto result = gitprocess::execute(s.root, {"ls-remote", "--heads", "--", url, "refs/heads/" + s.target},
                                       {}, {}, cancel);
     if (result.code) {
-        error = failure(result);
+        error = result.failure == processes::Failure::Timeout
+                    ? QString("查询远端分支超时，请检查网络后重试。")
+                    : failure(result);
         return {};
     }
     for (auto line : result.out.split('\n')) {
@@ -101,10 +103,22 @@ Plan prepare(const Selection &s, processes::Cancellation cancel) {
     p.trackingRef = trackingRef(p.fetchSpecs, s.target);
     if (!p.trackingRef.isEmpty())
         p.trackingOid = run({"rev-parse", "--verify", p.trackingRef}).text();
-    p.targetOid = remoteHead(s, p.pushUrl, p.error, cancel);
-    if (!p.error.isEmpty())
-        return p;
-    if (!p.targetOid.isEmpty()) {
+    // A tracking ref describes the fetch endpoint only. Never use it for a
+    // different push URL, or infer a new branch from a missing local ref.
+    if (s.preferTracking && oid(p.trackingOid) && p.trackingOid != p.sourceOid) {
+        auto fetchUrl = run({"remote", "get-url", s.remote});
+        if (!fetchUrl.code && fetchUrl.text() == p.pushUrl &&
+            !run({"merge-base", "--is-ancestor", p.trackingOid, p.sourceOid}).code) {
+            p.targetOid = p.trackingOid;
+            p.fromTracking = true;
+        }
+    }
+    if (!p.fromTracking) {
+        p.targetOid = remoteHead(s, p.pushUrl, p.error, cancel);
+        if (!p.error.isEmpty())
+            return p;
+    }
+    if (!p.fromTracking && !p.targetOid.isEmpty()) {
         if (run({"cat-file", "-e", p.targetOid + "^{commit}"}).code) {
             p.error = "Remote 有尚未 fetch 的提交，请先 fetch 后重新打开 Push。";
             return p;
@@ -168,7 +182,7 @@ QString validate(const Plan &p, processes::Cancellation cancel) {
     if (!error.isEmpty())
         return error;
     if (target != p.targetOid)
-        return "Target branch 已变化，请刷新 Push 预览后重新确认。";
+        return "远端分支与预览不一致，未推送。请先 Fetch，或在 Push 窗口点击刷新后重新确认。";
     return {};
 }
 QStringList arguments(const Plan &p) {
